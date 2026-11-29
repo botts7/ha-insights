@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file. Format follows 
 
 ## [Unreleased]
 
+## [1.24.2] — 2026-11-29
+
 ### Fixed — conflict scanner: event-driven automations now shadow clock-time insights (#114)
 
 Field report #114: a user's lights fired at the same time every
