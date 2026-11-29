@@ -514,6 +514,20 @@ async def run_all_detectors(
             exc_info=True,
         )
 
+    # #116: retired patterns stay retired. Loaded once per scan; used
+    # below to drop covered insights BEFORE cohort merging, because a
+    # merged cohort's id changes whenever its membership does.
+    from ..lib.retired_coverage import RetiredCoverage
+
+    retired_coverage = RetiredCoverage()
+    try:
+        retired_coverage = await store.get_retired_coverage()
+    except Exception:
+        _LOGGER.debug(
+            "#116 retired-coverage load failed; scanning without it",
+            exc_info=True,
+        )
+
     for name, detector_cls in DETECTORS.items():
         if cancel_event is not None and cancel_event.is_set():
             _LOGGER.info("HA Insights scan canceled by user before %r", name)
@@ -602,6 +616,20 @@ async def run_all_detectors(
                     name,
                     len(suppressed_by_managed),
                 )
+
+        # #116: drop insights the user already retired (directly, or as
+        # a member of a retired cohort) so they neither re-notify nor
+        # change the id of the cohort they'd otherwise be merged into.
+        if retired_coverage.ids or retired_coverage.member_keys:
+            insights = [
+                i
+                for i in insights
+                if not retired_coverage.covers(
+                    insight_id=i.id,
+                    detector=i.detector,
+                    fingerprint=i.fingerprint,
+                )
+            ]
 
         # Group dedup: if N insights from this detector share fingerprint
         # (modulo entity_id) AND their entities all live under a common

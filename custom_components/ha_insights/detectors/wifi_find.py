@@ -73,6 +73,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from ..insight import Insight, InsightKind
+from ..lib.area_resolution import effective_area_id
 from ..lib.wifi_find_capability import (
     WifiFindCapability,
     wifi_find_capability_for,
@@ -335,7 +336,10 @@ class WifiFindDetector(Detector):
             entities.append(
                 WifiFindEntityFacts(
                     entity_id=ent.entity_id,
-                    area_id=ent.area_id,
+                    # #116: inherited device area counts as assigned.
+                    area_id=effective_area_id(
+                        ent.area_id, ent.device_id, device_area
+                    ),
                     attributes=dict(state.attributes),
                 )
             )

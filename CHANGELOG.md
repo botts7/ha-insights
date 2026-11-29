@@ -33,6 +33,25 @@ matching-rules table, known limits, and Dismiss as the manual
 workaround for false negatives. Direct answer to #114's literal ask —
 the feature had zero user-facing documentation.
 
+### Fixed — Location proposals for already-placed sensors; retired insights coming back (#116)
+
+- `location_proposal` and `wifi_find` read only the entity's own area
+  override and ignored the area it inherits from its device, so sensors
+  on an area-tagged device got "Probably in <the area it's already in>"
+  proposals. Both now use the effective area (entity override, else
+  device area), matching what the HA UI shows.
+- Retiring an insight didn't stick. The end-of-scan sweep deleted
+  retired rows that weren't re-emitted, so the next emission came back
+  as a fresh, un-retired insight (and a fresh notification). Retired
+  rows are now kept.
+- Retiring a cohort ("+N similar entities") didn't stick either: the
+  merged id is built from the member list, so any membership change
+  minted a new id. Retirement is now applied per member before cohort
+  merging, so retired patterns are dropped and only genuinely new
+  members surface.
+- Retirements already lost to the old sweep are restored from the
+  verdict history on the first scan after upgrade.
+
 ## [1.24.1] — 2026-07-09
 
 ### Fixed — Merged devices dodge `critical_device_offline`
