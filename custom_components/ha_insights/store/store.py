@@ -16,6 +16,7 @@ from pathlib import Path
 import aiosqlite
 
 from ..insight import Insight, InsightKind
+from ..lib.retired_coverage import RetiredCoverage, build_retired_coverage
 from ..llm.cost import estimate_cost
 from .schema import MIGRATIONS
 
@@ -305,6 +306,43 @@ class InsightStore:
             return True
         return False
 
+    async def get_retired_coverage(self) -> RetiredCoverage:
+        """Everything the user has retired, as a per-scan lookup.
+
+        Combines rows with `retired_at` set and ids whose latest
+        retire/unretire verdict is "retired". The second source restores
+        retirements whose rows the pre-#116 sweep already deleted.
+        """
+        async with self._c.execute(
+            "SELECT id, detector, fingerprint_json FROM insights "
+            "WHERE retired_at IS NOT NULL"
+        ) as cur:
+            rows = await cur.fetchall()
+        retired_rows = []
+        for r in rows:
+            try:
+                fp = json.loads(r["fingerprint_json"])
+            except (TypeError, ValueError):
+                fp = {}
+            retired_rows.append((r["id"], r["detector"], fp if isinstance(fp, dict) else {}))
+        async with self._c.execute(
+            """
+            SELECT v.insight_id
+              FROM verdict_history v
+              JOIN (
+                    SELECT insight_id, MAX(timestamp) AS ts
+                      FROM verdict_history
+                     WHERE kind IN ('retired', 'unretired')
+                     GROUP BY insight_id
+                   ) latest
+                ON latest.insight_id = v.insight_id
+               AND latest.ts = v.timestamp
+             WHERE v.kind = 'retired'
+            """
+        ) as cur:
+            verdict_ids = [r["insight_id"] for r in await cur.fetchall()]
+        return build_retired_coverage(retired_rows, verdict_ids)
+
     async def clear_retired(self, insight_id: str) -> bool:
         """Un-retire an insight. Returns True if a row was un-retired."""
         cur = await self._c.execute(
@@ -564,7 +602,9 @@ class InsightStore:
           For every detector that ran end-to-end this scan, any insight
           PREVIOUSLY in the store from that detector that wasn't re-emitted
           is now stale and gets deleted — UNLESS the user has acted on it
-          (applied / dismissed) or it's currently snoozed. Insights from
+          (applied / dismissed / retired) or it's currently snoozed.
+          Retired rows must survive (#116): deleting them let the next
+          re-emission insert a fresh, un-retired row. Insights from
           detectors that didn't run (disabled, canceled, timed-out) are
           untouched, since we have no fresh signal about them.
 
@@ -595,6 +635,7 @@ class InsightStore:
             f"  {emitted_clause} "
             f"  AND applied_at IS NULL "
             f"  AND dismissed_at IS NULL "
+            f"  AND retired_at IS NULL "
             f"  AND (snoozed_until IS NULL "
             f"       OR snoozed_until <= strftime('%s','now')) ",
             params,
@@ -610,6 +651,7 @@ class InsightStore:
             f"  {emitted_clause} "
             f"  AND applied_at IS NULL "
             f"  AND dismissed_at IS NULL "
+            f"  AND retired_at IS NULL "
             f"  AND (snoozed_until IS NULL "
             f"       OR snoozed_until <= strftime('%s','now')) ",
             params,

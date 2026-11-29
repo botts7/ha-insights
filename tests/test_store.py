@@ -244,3 +244,43 @@ async def test_purge_observations_preserves_pseudonyms(store: InsightStore) -> N
     await store.purge_observations()
     p2 = await store.get_or_create_pseudonym("light.kitchen")
     assert p1 == p2
+
+
+# --- #116: retired insights survive the sweep and stay covered ---
+
+
+async def test_sweep_preserves_retired_insights(store: InsightStore) -> None:
+    await store.add_insight(_make_insight("retired_one"))
+    await store.add_insight(_make_insight("stale_one"))
+    assert await store.retire_insight("retired_one")
+    swept = await store.replace_active_insights_for_detectors(
+        completed_detectors=frozenset({"schedule"}),
+        emitted_ids=frozenset(),
+    )
+    assert swept == 1
+    assert await store.get_insight("stale_one") is None
+    kept = await store.get_insight("retired_one")
+    assert kept is not None
+    assert kept.retired_at is not None
+
+
+async def test_retired_coverage_from_rows(store: InsightStore) -> None:
+    fp = {"kind": "k", "entity_id": "sensor.a"}
+    await store.add_insight(_make_insight("r1", fingerprint=fp))
+    await store.retire_insight("r1")
+    cov = await store.get_retired_coverage()
+    assert cov.covers(insight_id="other", detector="schedule", fingerprint=fp)
+
+
+async def test_retired_coverage_restores_from_verdicts(store: InsightStore) -> None:
+    """Rows the pre-#116 sweep deleted are still retired per verdicts;
+    a later unretire verdict releases them."""
+    t0 = datetime(2026, 11, 1, tzinfo=UTC)
+    await store.record_verdict("gone", kind="retired", fingerprint={}, when=t0)
+    await store.record_verdict("back", kind="retired", fingerprint={}, when=t0)
+    await store.record_verdict(
+        "back", kind="unretired", fingerprint={}, when=t0 + timedelta(hours=1)
+    )
+    cov = await store.get_retired_coverage()
+    assert "gone" in cov.ids
+    assert "back" not in cov.ids

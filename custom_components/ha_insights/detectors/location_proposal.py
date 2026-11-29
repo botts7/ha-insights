@@ -38,7 +38,8 @@ area's already-tagged siblings. Pre-filtering keeps this cheap.
 ## Pre-filtering (per pre-existing detector convention)
 
   - Only entities in `_RELEVANT_DOMAINS` (sensor)
-  - Only entities WITHOUT an area assignment
+  - Only entities WITHOUT an area assignment, own or inherited from
+    their device (#116)
   - Only entities whose `device_class` matches at least 2 siblings
     in already-tagged rooms (otherwise no comparison data)
   - Skip entities flagged by v1.11.0 PhysicalDeviceLinkDetector
@@ -71,6 +72,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from ..insight import Insight, InsightKind
+from ..lib.area_resolution import effective_area_id
 from ..lib.correlation_primitives import (
     MIN_SAMPLES_FOR_CORR,
     time_aligned_correlation,
@@ -137,11 +139,18 @@ class LocationProposalDetector(Detector):
         # this dict import-free at module load time.
         try:
             from homeassistant.helpers import area_registry as ar
+            from homeassistant.helpers import device_registry as dr
             from homeassistant.helpers import entity_registry as er
         except ImportError:
             return []
         e_reg = er.async_get(ctx.hass)
         a_reg = ar.async_get(ctx.hass)
+        # #116: entities with no area override inherit their device's
+        # area. Without this, sensors on an area-tagged device looked
+        # unassigned and got proposals for the area they're already in.
+        device_area: dict[str, str | None] = {
+            dev.id: dev.area_id for dev in dr.async_get(ctx.hass).devices.values()
+        }
 
         # Map entity_id → (device_class, area_id_or_None)
         entity_meta: dict[str, tuple[str, str | None]] = {}
@@ -162,7 +171,11 @@ class LocationProposalDetector(Detector):
             if not isinstance(dc, str):
                 continue
             er_ent = e_reg.async_get(entity_id)
-            area_id = er_ent.area_id if er_ent is not None else None
+            area_id = (
+                effective_area_id(er_ent.area_id, er_ent.device_id, device_area)
+                if er_ent is not None
+                else None
+            )
             entity_meta[entity_id] = (dc.lower(), area_id)
 
         # Collect events per qualifying entity.
