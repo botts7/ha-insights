@@ -289,6 +289,22 @@ Run all registered detectors immediately against the current state buffer. Usefu
 
 **Response:** `{"detectors_run": ["schedule", "cooccurrence", "long_tail", "orphan_device", "streak"], "insights_emitted": <count>}`
 
+## `home_insights/set_user_automated` (v1.25.0+)
+
+Mark an insight as already automated by hand, or remove the mark. The mark is stored per pattern and entity, so it survives re-scans and cohort changes. Marked insights carry `"_user_marked"` in `conflicts_with` and a `{"alias": "Marked by you", "user_marked": "true"}` entry in `conflicts_with_links`.
+
+**Request:** `{"id": 15, "type": "home_insights/set_user_automated", "insight_id": "<id>", "automated": true}`
+
+**Errors:** `not_found` if no insight has that id, or it references no entities.
+
+## `home_insights/set_device_offline_expected` (v1.25.0+, admin)
+
+Flag a device as offline on purpose (unplugged, but staying in HA), or clear the flag. While flagged, insights from the offline-type detectors (`unavailable_device_fixit`, `critical_device_offline`, `orphan_device`, `reboot_loop`) that reference the device are hidden and not emitted. The first scan after the device is back online (more of its entities available than unavailable) clears the flag. `list` reports the flag as `referenced_devices[].offline_expected`.
+
+**Request:** `{"id": 16, "type": "home_insights/set_device_offline_expected", "device_id": "<device_id>", "expected": true}`
+
+**Response:** `{"offline_expected_devices": ["<device_id>", ...]}`
+
 ## `home_insights/purge_all`
 
 Privacy nuke — clears in-memory buffer, all insights, and outbound-call audit. Pseudonym map and applied-history snapshots are preserved.

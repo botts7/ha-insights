@@ -4,6 +4,31 @@ All notable changes to this project are documented in this file. Format follows 
 
 ## [Unreleased]
 
+## [1.25.0] — 2026-12-02
+
+### Added — "Offline on purpose" for devices (#116 follow-up)
+
+Unplugging a device you're keeping in HA no longer floods the panel.
+Open any offline-type insight for it (unavailable for 48 h, critical
+device offline, gone silent, reboot loop) and click **Offline on
+purpose** next to the device. Offline alerts for that device pause
+right away. Every other detector keeps running for it. Once the device
+is back online (more of its entities available than not), the next
+scan clears the flag and alerts resume on their own. Changing the flag
+doesn't reload the integration.
+
+### Added — Mark an insight as already automated (#114 follow-up)
+
+For patterns automated somewhere the conflict scanner can't see
+(Node-RED, AppDaemon, scripts, device-side logic), open the insight and
+click **Already automated**. It gets the "already automated" pill with
+a "Marked by you" chip, so the "Hide already automated" filter covers
+it. The mark is stored per pattern and entity (new table, schema v7),
+so it sticks across re-scans and cohort changes. **Unmark automated**
+reverses it.
+
+### Changed — Bundled panel updated to card v1.10.21 (both buttons above).
+
 ## [1.24.2] — 2026-11-29
 
 ### Fixed — conflict scanner: event-driven automations now shadow clock-time insights (#114)
