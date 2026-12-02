@@ -16,9 +16,19 @@ from pathlib import Path
 import aiosqlite
 
 from ..insight import Insight, InsightKind
-from ..lib.retired_coverage import RetiredCoverage, build_retired_coverage
+from ..lib.retired_coverage import (
+    PatternCoverage,
+    RetiredCoverage,
+    build_retired_coverage,
+    member_keys_of,
+)
 from ..llm.cost import estimate_cost
 from .schema import MIGRATIONS
+
+# Pseudo automation id put in `conflicts_with` when the USER marked an
+# insight as already automated (#114 follow-up). The WS list renders it
+# as a "Marked by you" chip with no link.
+USER_AUTOMATED_MARKER = "_user_marked"
 
 # Listener signature: (event_type, insight). event_type is one of:
 #   "added", "dismissed", "snoozed". insight is None for purge events.
@@ -342,6 +352,59 @@ class InsightStore:
         ) as cur:
             verdict_ids = [r["insight_id"] for r in await cur.fetchall()]
         return build_retired_coverage(retired_rows, verdict_ids)
+
+    # --- Manual "already automated" marks (#114 follow-up) ---
+
+    async def set_user_automated(self, insight_id: str, automated: bool) -> bool:
+        """Mark (or unmark) an insight's pattern as already automated.
+
+        Writes one row per entity the insight is about, so the mark
+        carries across cohort id changes and re-detections. Also adds
+        or removes USER_AUTOMATED_MARKER on the stored row right away,
+        so the pill shows without waiting for the next scan. Returns
+        False if the insight doesn't exist or has no entities.
+        """
+        insight = await self.get_insight(insight_id)
+        if insight is None:
+            return False
+        keys = member_keys_of(insight.detector, insight.fingerprint)
+        if not keys:
+            return False
+        if automated:
+            ts = datetime.now(tz=UTC).timestamp()
+            await self._c.executemany(
+                "INSERT OR IGNORE INTO user_automated_patterns "
+                "(detector, signature, entity_id, created_at) VALUES (?, ?, ?, ?)",
+                [(*k, ts) for k in keys],
+            )
+        else:
+            await self._c.executemany(
+                "DELETE FROM user_automated_patterns "
+                "WHERE detector = ? AND signature = ? AND entity_id = ?",
+                keys,
+            )
+        conflicts = [c for c in insight.conflicts_with if c != USER_AUTOMATED_MARKER]
+        if automated:
+            conflicts.append(USER_AUTOMATED_MARKER)
+        await self._c.execute(
+            "UPDATE insights SET conflicts_with_json = ? WHERE id = ?",
+            (json.dumps(conflicts), insight_id),
+        )
+        await self._c.commit()
+        self._notify("refreshed", await self.get_insight(insight_id))
+        return True
+
+    async def get_user_automated_coverage(self) -> PatternCoverage:
+        """Every pattern the user has marked as already automated."""
+        async with self._c.execute(
+            "SELECT detector, signature, entity_id FROM user_automated_patterns"
+        ) as cur:
+            rows = await cur.fetchall()
+        return PatternCoverage(
+            member_keys=frozenset(
+                (r["detector"], r["signature"], r["entity_id"]) for r in rows
+            )
+        )
 
     async def clear_retired(self, insight_id: str) -> bool:
         """Un-retire an insight. Returns True if a row was un-retired."""

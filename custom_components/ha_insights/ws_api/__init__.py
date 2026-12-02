@@ -18,9 +18,11 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 
 from ..const import DOMAIN
+from ..lib.offline_expected import OFFLINE_DETECTORS
 from ..lib.title_cleanup import (
     strip_already_automated_cta as _strip_already_automated_cta,
 )
+from ..store.store import USER_AUTOMATED_MARKER
 from ._helpers import (
     _audit_attempts,
     _get_buffer,
@@ -46,6 +48,7 @@ from .companion_scan import (
     ws_companion_scan_subscribe,
     ws_companion_scan_unsubscribe,
 )
+from .device_offline import _offline_expected_set, ws_set_device_offline_expected
 from .hypothesize import ws_hypothesize
 from .identify import (
     ws_identify_capability,
@@ -64,6 +67,7 @@ from .refine import (
     ws_refine_automation,
     ws_refine_cost_estimate,
 )
+from .user_automated import ws_set_user_automated
 from .wifi_find_self import ws_wifi_find_capability, ws_wifi_find_self
 
 # Re-export for any external consumer that's reaching into ws_api
@@ -93,6 +97,8 @@ __all__ = [
     "ws_refine_automation",
     "ws_refine_cost_estimate",
     "ws_set_device_managed",
+    "ws_set_device_offline_expected",
+    "ws_set_user_automated",
     "ws_wifi_find_capability",
     "ws_wifi_find_self",
 ]
@@ -222,6 +228,11 @@ SUPPORTED_METHODS = (
     # handles its own logic" and insights from it are fully suppressed.
     "list_managed_devices",
     "set_device_managed",
+    # #116 follow-up: device unplugged on purpose; offline detectors
+    # skip it until it's back, then the flag clears itself.
+    "set_device_offline_expected",
+    # #114 follow-up: user marks an insight as already automated.
+    "set_user_automated",
     # v1.10 Phase A: Find My Device — make an entity announce itself.
     # `identify_capability` returns what method (flash / chime / etc.)
     # the entity supports; `identify_entity` actually triggers it.
@@ -320,6 +331,8 @@ def async_register(hass: HomeAssistant) -> None:
     # v1.7.7: per-device "managed externally" flag
     websocket_api.async_register_command(hass, ws_list_managed_devices)
     websocket_api.async_register_command(hass, ws_set_device_managed)
+    websocket_api.async_register_command(hass, ws_set_device_offline_expected)
+    websocket_api.async_register_command(hass, ws_set_user_automated)
     # v1.10 Phase A: Find My Device — identify-capable orphans
     websocket_api.async_register_command(hass, ws_identify_capability)
     websocket_api.async_register_command(hass, ws_identify_entity)
@@ -463,11 +476,13 @@ async def ws_list(
     # lookups so per-insight enrichment can show {device_id, name,
     # managed} for the detail-dialog toggle.
     managed_devices_set: set[str] = set()
+    offline_expected_set: set[str] = set()
     device_name_by_id: dict[str, str] = {}
     try:
         entries_for_managed = hass.config_entries.async_entries(DOMAIN)
         if entries_for_managed:
             managed_devices_set = _managed_devices_set(entries_for_managed[0])
+            offline_expected_set = _offline_expected_set(entries_for_managed[0])
         from homeassistant.helpers import device_registry as _dr
 
         d_reg = _dr.async_get(hass)
@@ -612,6 +627,10 @@ async def ws_list(
             if not isinstance(label, str) or label in seen_local:
                 continue
             seen_local.add(label)
+            if label == USER_AUTOMATED_MARKER:
+                # #114 follow-up: user-marked, no automation to link to.
+                out.append({"alias": "Marked by you", "user_marked": "true"})
+                continue
             # Branch on whether the label looks like an id (matches a
             # known automation id) or an alias.
             aid: str | None = None
@@ -795,11 +814,18 @@ async def ws_list(
             did = device_of_by_entity.get(ref_entity)
             if did:
                 referenced_device_ids.add(did)
+        # #116 follow-up: hide offline-type insights for devices the user
+        # unplugged on purpose right away, without waiting for a scan.
+        if ins.detector in OFFLINE_DETECTORS and (
+            referenced_device_ids & offline_expected_set
+        ):
+            continue
         d["referenced_devices"] = [
             {
                 "device_id": did,
                 "name": device_name_by_id.get(did, did[:8]),
                 "managed": did in managed_devices_set,
+                "offline_expected": did in offline_expected_set,
             }
             for did in sorted(referenced_device_ids)
         ]

@@ -46,7 +46,8 @@ def signature_key(fingerprint: Mapping[str, Any]) -> str:
     return json.dumps(sig, sort_keys=True, default=str)
 
 
-def _entities_of(fingerprint: Mapping[str, Any]) -> list[str]:
+def entities_of(fingerprint: Mapping[str, Any]) -> list[str]:
+    """Entities an insight is about: cohort members, else its entity_id."""
     members = fingerprint.get("_member_entities")
     if isinstance(members, (list, tuple)):
         return [m for m in members if isinstance(m, str)]
@@ -54,9 +55,21 @@ def _entities_of(fingerprint: Mapping[str, Any]) -> list[str]:
     return [eid] if isinstance(eid, str) else []
 
 
+def member_keys_of(
+    detector: str, fingerprint: Mapping[str, Any]
+) -> list[tuple[str, str, str]]:
+    """Per-entity `(detector, signature, entity_id)` keys for one insight.
+    Used to persist user marks that must survive cohort id changes."""
+    sig = signature_key(fingerprint)
+    return [(detector, sig, eid) for eid in entities_of(fingerprint)]
+
+
 @dataclass(frozen=True)
-class RetiredCoverage:
-    """Lookup built once per scan from the store's retired state."""
+class PatternCoverage:
+    """Per-scan lookup of patterns the user has acted on (retired, or
+    marked as already automated). `covers` is True when the insight id
+    is listed, or every entity it's about is covered for the same
+    detector + signature."""
 
     ids: frozenset[str] = frozenset()
     member_keys: frozenset[tuple[str, str, str]] = field(default_factory=frozenset)
@@ -66,7 +79,7 @@ class RetiredCoverage:
     ) -> bool:
         if insight_id in self.ids:
             return True
-        entities = _entities_of(fingerprint)
+        entities = entities_of(fingerprint)
         if not entities:
             return False
         sig = signature_key(fingerprint)
@@ -76,7 +89,7 @@ class RetiredCoverage:
 def build_retired_coverage(
     retired_rows: Iterable[tuple[str, str, Mapping[str, Any]]],
     verdict_retired_ids: Iterable[str] = (),
-) -> RetiredCoverage:
+) -> PatternCoverage:
     """Build coverage from `(insight_id, detector, fingerprint)` rows that
     have `retired_at` set, plus ids whose latest retire/unretire verdict
     is "retired" (restores retirements the pre-#116 sweep deleted)."""
@@ -84,7 +97,9 @@ def build_retired_coverage(
     keys: set[tuple[str, str, str]] = set()
     for insight_id, detector, fingerprint in retired_rows:
         ids.add(insight_id)
-        sig = signature_key(fingerprint)
-        for eid in _entities_of(fingerprint):
-            keys.add((detector, sig, eid))
-    return RetiredCoverage(ids=frozenset(ids), member_keys=frozenset(keys))
+        keys.update(member_keys_of(detector, fingerprint))
+    return PatternCoverage(ids=frozenset(ids), member_keys=frozenset(keys))
+
+
+# Original name from v1.24.2; kept so existing imports keep working.
+RetiredCoverage = PatternCoverage

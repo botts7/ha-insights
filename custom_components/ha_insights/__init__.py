@@ -592,6 +592,9 @@ async def _setup_entry_body(
             "adaptive_floor",
             "adaptive_last_tune_at",
             "adaptive_last_direction",
+            # Toggled from the card and auto-cleared by scans; read
+            # fresh from entry.options each scan, so no reload needed.
+            "offline_expected_devices",
         }
     )
 

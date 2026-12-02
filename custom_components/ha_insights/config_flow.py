@@ -40,6 +40,11 @@ CONF_LLM_BLOCK_ENTITIES = "llm_block_entities"
 # device_registry, not entity IDs, so a device's entire entity set
 # is suppressed in one click.
 CONF_MANAGED_EXTERNALLY_DEVICES = "managed_externally_devices"
+# Devices the user has unplugged on purpose (#116 follow-up). Offline-type
+# detectors skip them until they come back online, then the flag clears
+# itself. See lib/offline_expected.py. Auto-managed: changing it must not
+# reload the integration (see _AUTO_MANAGED_OPTION_KEYS).
+CONF_OFFLINE_EXPECTED_DEVICES = "offline_expected_devices"
 # v1.1: limit detectors to events from a specific subset of HA areas. Empty
 # = all areas (today's behavior). Multi-select against the area registry.
 CONF_SCAN_AREAS = "scan_areas"

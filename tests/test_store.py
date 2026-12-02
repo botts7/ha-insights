@@ -284,3 +284,43 @@ async def test_retired_coverage_restores_from_verdicts(store: InsightStore) -> N
     cov = await store.get_retired_coverage()
     assert "gone" in cov.ids
     assert "back" not in cov.ids
+
+
+# --- #114 follow-up: manual "already automated" marks ---
+
+
+async def test_set_user_automated_marks_row_and_coverage(store: InsightStore) -> None:
+    from custom_components.ha_insights.store.store import USER_AUTOMATED_MARKER
+
+    fp = {"kind": "k", "entity_id": "light.porch"}
+    await store.add_insight(_make_insight("m1", fingerprint=fp))
+    assert await store.set_user_automated("m1", True)
+    row = await store.get_insight("m1")
+    assert row is not None and USER_AUTOMATED_MARKER in row.conflicts_with
+    cov = await store.get_user_automated_coverage()
+    # Same pattern under a different id (e.g. after a cohort change).
+    assert cov.covers(insight_id="other", detector="schedule", fingerprint=fp)
+
+    assert await store.set_user_automated("m1", False)
+    row = await store.get_insight("m1")
+    assert row is not None and USER_AUTOMATED_MARKER not in row.conflicts_with
+    cov = await store.get_user_automated_coverage()
+    assert not cov.covers(insight_id="other", detector="schedule", fingerprint=fp)
+
+
+async def test_user_automated_mark_survives_sweep(store: InsightStore) -> None:
+    fp = {"kind": "k", "entity_id": "light.porch"}
+    await store.add_insight(_make_insight("m2", fingerprint=fp))
+    await store.set_user_automated("m2", True)
+    await store.replace_active_insights_for_detectors(
+        completed_detectors=frozenset({"schedule"}), emitted_ids=frozenset()
+    )
+    assert await store.get_insight("m2") is None
+    cov = await store.get_user_automated_coverage()
+    assert cov.covers(insight_id="new", detector="schedule", fingerprint=fp)
+
+
+async def test_set_user_automated_unknown_or_entityless(store: InsightStore) -> None:
+    assert not await store.set_user_automated("nope", True)
+    await store.add_insight(_make_insight("no_ent", fingerprint={"kind": "k"}))
+    assert not await store.set_user_automated("no_ent", True)

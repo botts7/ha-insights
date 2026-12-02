@@ -101,3 +101,12 @@ def test_cohort_candidate_needs_all_members_covered() -> None:
     )
     fp = _cohort("sensor.a", ["sensor.a", "sensor.b"], "l")
     assert not cov.covers(insight_id="n", detector="d", fingerprint=fp)
+
+
+def test_member_keys_of_cohort_expands_members() -> None:
+    from custom_components.ha_insights.lib.retired_coverage import member_keys_of
+
+    fp = _cohort("automation.a", ["automation.b", "automation.a"], "l")
+    keys = member_keys_of("stale_automation", fp)
+    assert sorted(k[2] for k in keys) == ["automation.a", "automation.b"]
+    assert {k[0] for k in keys} == {"stale_automation"}

@@ -72,7 +72,7 @@ async def test_migration_creates_verdict_history_table(tmp_path: Path) -> None:
     await db.close()
 
 
-async def test_migration_schema_version_is_6(tmp_path: Path) -> None:
+async def test_migration_schema_version_is_latest(tmp_path: Path) -> None:
     db = InsightStore(tmp_path / "ver.db")
     await db.open()
     # schema_version has one row per applied migration; the store
@@ -81,7 +81,8 @@ async def test_migration_schema_version_is_6(tmp_path: Path) -> None:
         "SELECT MAX(version) AS v FROM schema_version"
     ) as cur:
         row = await cur.fetchone()
-    assert row["v"] == 6
+    # v7 (user_automated_patterns) is the latest migration.
+    assert row["v"] == 7
     await db.close()
 
 
