@@ -4,6 +4,15 @@ All notable changes to this project are documented in this file. Format follows 
 
 ## [Unreleased]
 
+## [1.25.2] — 2026-12-04
+
+### Fixed — Panel filter dropdowns hard to use (Discussion #113)
+
+Bundles card v1.10.23. The panel's Domain / Area / Floor / Integration /
+Label / Device class / Detector filters are now click-to-open checkbox
+dropdowns instead of multi-select boxes that Safari and Firefox drew as
+a one-row list with a tiny scrollbar.
+
 ## [1.25.1] — 2026-12-04
 
 ### Fixed — Setup checks missed sensors that inherit their device's area
