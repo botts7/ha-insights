@@ -10067,6 +10067,195 @@ if (!window.customCards.some((c) => c.type === "ha-insights-card")) {
     });
 }
 
+class HaiMultiFilter extends i {
+    constructor() {
+        super(...arguments);
+        this.label = "";
+        this.options = [];
+        this.selected = [];
+        this._open = false;
+        this._onDocPointerDown = (e) => {
+            if (!e.composedPath().includes(this))
+                this._open = false;
+        };
+        this._onKeyDown = (e) => {
+            if (e.key === "Escape" && this._open) {
+                this._open = false;
+                this.renderRoot.querySelector("button.trigger")?.focus();
+            }
+        };
+    }
+    connectedCallback() {
+        super.connectedCallback();
+        document.addEventListener("pointerdown", this._onDocPointerDown, true);
+        // On document, not the host: after "Clear" disables itself, focus
+        // drops to <body> and a host listener would never see Escape.
+        document.addEventListener("keydown", this._onKeyDown);
+    }
+    disconnectedCallback() {
+        document.removeEventListener("pointerdown", this._onDocPointerDown, true);
+        document.removeEventListener("keydown", this._onKeyDown);
+        super.disconnectedCallback();
+    }
+    _summary() {
+        const n = this.selected.length;
+        if (n === 0)
+            return `${this.label}: All`;
+        if (n === 1) {
+            const opt = this.options.find((o) => o.value === this.selected[0]);
+            return `${this.label}: ${opt ? opt.label : this.selected[0]}`;
+        }
+        return `${this.label}: ${n} selected`;
+    }
+    _emit(values) {
+        this.dispatchEvent(new CustomEvent("selection-changed", {
+            detail: { values },
+            bubbles: true,
+            composed: true,
+        }));
+    }
+    _toggle(value, checked) {
+        const next = new Set(this.selected);
+        if (checked)
+            next.add(value);
+        else
+            next.delete(value);
+        // Keep the option order stable rather than click order.
+        this._emit(this.options.map((o) => o.value).filter((v) => next.has(v)));
+    }
+    render() {
+        const active = this.selected.length > 0;
+        return b `
+      <button
+        class="trigger ${active ? "is-active" : ""}"
+        aria-haspopup="listbox"
+        aria-expanded=${this._open ? "true" : "false"}
+        @click=${() => (this._open = !this._open)}
+      >
+        <span class="text">${this._summary()}</span>
+        <span class="chev" aria-hidden="true">▾</span>
+      </button>
+      ${this._open
+            ? b `<div class="panel" role="listbox" aria-multiselectable="true" aria-label=${this.label}>
+            <button
+              class="clear"
+              ?disabled=${!active}
+              @click=${() => this._emit([])}
+            >Clear (show all)</button>
+            ${this.options.map((o) => b `<label class="opt">
+                <input
+                  type="checkbox"
+                  .checked=${this.selected.includes(o.value)}
+                  @change=${(e) => this._toggle(o.value, e.target.checked)}
+                />
+                <span>${o.label}</span>
+              </label>`)}
+          </div>`
+            : A}
+    `;
+    }
+    static { this.styles = i$3 `
+    :host {
+      position: relative;
+      display: inline-block;
+    }
+    .trigger {
+      display: inline-flex;
+      align-items: center;
+      min-width: 110px;
+      max-width: 260px;
+      padding: 6px 10px;
+      border: 1px solid var(--divider-color, rgba(0, 0, 0, 0.18));
+      border-radius: 6px;
+      font: inherit;
+      background: var(--card-background-color, white);
+      color: var(--primary-text-color);
+      cursor: pointer;
+      text-align: left;
+    }
+    .trigger:focus-visible {
+      outline: 2px solid var(--primary-color);
+      outline-offset: 1px;
+    }
+    .trigger.is-active {
+      border-color: var(--primary-color);
+    }
+    .text {
+      flex: 1;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .chev {
+      margin-left: 8px;
+      opacity: 0.7;
+    }
+    .panel {
+      position: absolute;
+      top: calc(100% + 4px);
+      left: 0;
+      z-index: 10;
+      min-width: 220px;
+      max-width: 360px;
+      max-height: 320px;
+      overflow-y: auto;
+      padding: 4px 0;
+      border: 1px solid var(--divider-color, rgba(0, 0, 0, 0.18));
+      border-radius: 8px;
+      background: var(--card-background-color, white);
+      color: var(--primary-text-color);
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25);
+    }
+    .opt {
+      display: flex;
+      align-items: center;
+      padding: 6px 12px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .opt:hover {
+      background: var(--secondary-background-color, rgba(0, 0, 0, 0.05));
+    }
+    .opt input {
+      margin: 0 8px 0 0;
+    }
+    /* Always rendered (disabled when nothing is picked) so the option
+       list doesn't jump down under the cursor after the first tick. */
+    .clear:disabled {
+      color: var(--secondary-text-color);
+      opacity: 0.6;
+      cursor: default;
+    }
+    .clear {
+      display: block;
+      width: 100%;
+      padding: 6px 12px;
+      border: none;
+      border-bottom: 1px solid var(--divider-color, rgba(0, 0, 0, 0.12));
+      background: none;
+      color: var(--primary-color);
+      font: inherit;
+      text-align: left;
+      cursor: pointer;
+    }
+  `; }
+}
+__decorate([
+    n()
+], HaiMultiFilter.prototype, "label", void 0);
+__decorate([
+    n({ attribute: false })
+], HaiMultiFilter.prototype, "options", void 0);
+__decorate([
+    n({ attribute: false })
+], HaiMultiFilter.prototype, "selected", void 0);
+__decorate([
+    r()
+], HaiMultiFilter.prototype, "_open", void 0);
+if (!customElements.get("hai-multi-filter")) {
+    customElements.define("hai-multi-filter", HaiMultiFilter);
+}
+
 // v1.3.4: register a panel-bundled alias of the card so the panel
 // ALWAYS uses the version of HaInsightsCard built INTO this bundle —
 // never the (possibly stale) HACS-installed `ha-insights-card` whose
@@ -13108,24 +13297,14 @@ class HaInsightsPanel extends i {
         const renderSelect = (label, values, selected, onChange, labelFor) => {
             if (values.length === 0)
                 return "";
-            return b `<select
-        aria-label=${label}
-        multiple
-        size="1"
-        style="min-width:110px;"
-        @change=${(e) => {
-                const select = e.target;
-                const picked = Array.from(select.selectedOptions).map((o) => o.value);
-                onChange(picked);
-            }}
-      >
-        <option value="" ?selected=${selected.length === 0}>
-          ${label}: All
-        </option>
-        ${values.map((v) => b `<option value=${v} ?selected=${selected.includes(v)}>
-              ${labelFor ? labelFor(v) : v}
-            </option>`)}
-      </select>`;
+            // Discussion #113: was <select multiple size="1">, which Safari and
+            // Firefox draw as a one-row list box. See components/multi-filter.ts.
+            return b `<hai-multi-filter
+        .label=${label}
+        .options=${values.map((v) => ({ value: v, label: labelFor ? labelFor(v) : v }))}
+        .selected=${selected}
+        @selection-changed=${(e) => onChange(e.detail.values)}
+      ></hai-multi-filter>`;
         };
         return b `<div class="filters" style="padding-top:0;">
       ${renderSelect("Domain", this._availableDomains, this._filterDomains, (n) => (this._filterDomains = n))}
