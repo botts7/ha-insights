@@ -4,6 +4,25 @@ All notable changes to this project are documented in this file. Format follows 
 
 ## [Unreleased]
 
+## [1.25.1] — 2026-12-04
+
+### Fixed — Setup checks missed sensors that inherit their device's area
+
+The setup-quality checks (area coverage, motion / temperature coverage,
+"2+ tagged sensors per class") only counted an entity's own area
+override, the same bug #116 found in location proposals. Entities that
+get their area from their device now count, so these checks stop
+under-reporting on installs that set areas on devices.
+
+### Changed
+
+- Bundled panel updated to card v1.10.22: the detail header says
+  "already automated" (or "... (marked by you)") instead of "conflicts".
+- CI: the weekly hassfest/HACS run moved to its own workflow, so GitHub
+  auto-disabling it for inactivity can no longer remove the required PR
+  checks (this blocked the v1.24.2 merge).
+- Manifest read at setup now closes its file handle.
+
 ## [1.25.0] — 2026-12-02
 
 ### Added — "Offline on purpose" for devices (#116 follow-up)

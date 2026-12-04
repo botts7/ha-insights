@@ -1,0 +1,14 @@
+name: Validate (weekly)
+
+# Weekly hassfest + HACS run to catch upstream rule changes between
+# releases. Kept separate from validate.yml so that if GitHub disables
+# this scheduled workflow for inactivity, the required PR checks in
+# validate.yml keep running.
+on:
+  schedule:
+    - cron: "0 4 * * 1"
+  workflow_dispatch:
+
+jobs:
+  validate:
+    uses: ./.github/workflows/validate.yml

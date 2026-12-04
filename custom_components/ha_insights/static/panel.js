@@ -415,6 +415,8 @@ class BulkAreaAssignDialog extends i {
                 entity_ids: candidates,
             });
             const nextNq = new Map();
+            // Same shape as _identifyCaps (device_class / perturbable /
+            // perturbation_state are optional extras from newer integrations).
             const nextCaps = new Map();
             const nextDedup = new Map();
             for (const [eid, cap] of Object.entries(resp.capabilities ?? {})) {
@@ -9529,7 +9531,9 @@ ${JSON.stringify(value, null, 2)}
                     <span class="pill">${insight.detector}</span>
                     ${insight.area_id ? b `<span class="pill">${insight.area_id}</span>` : A}
                     ${insight.conflicts_with.length > 0
-                            ? b `<span class="pill" style="color: var(--warning-color)">conflicts</span>`
+                            ? b `<span class="pill" style="color: var(--warning-color)">${insight.conflicts_with.includes(USER_AUTOMATED_MARKER)
+                                ? "already automated (marked by you)"
+                                : "already automated"}</span>`
                             : A}
                   </div>
                   <h4>${this._payloadHeading(insight.payload_format)}</h4>
