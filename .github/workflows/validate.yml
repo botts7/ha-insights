@@ -1,10 +1,14 @@
 name: Validate
 
+# No `schedule` here on purpose: GitHub auto-disables workflows with a
+# schedule after 60 days without repo activity, and these are required
+# PR checks (that blocked the v1.24.2 merge). The weekly canary run
+# lives in validate-weekly.yml, which calls this file.
 on:
   push:
   pull_request:
-  schedule:
-    - cron: "0 4 * * 1"
+  workflow_dispatch:
+  workflow_call:
 
 jobs:
   hassfest:

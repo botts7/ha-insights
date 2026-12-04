@@ -1506,16 +1506,14 @@ async def _async_register_panel(hass: HomeAssistant) -> None:
     try:
         from .const import DOMAIN as _D  # noqa: F401  (kept for clarity)
 
-        manifest = await hass.async_add_executor_job(
-            lambda: __import__("json").load(
-                open(
-                    os.path.join(
-                        os.path.dirname(__file__), "manifest.json"
-                    ),
-                    encoding="utf-8",
-                )
-            )
-        )
+        def _load_manifest() -> dict:
+            import json as _json
+
+            path = os.path.join(os.path.dirname(__file__), "manifest.json")
+            with open(path, encoding="utf-8") as fh:
+                return _json.load(fh)
+
+        manifest = await hass.async_add_executor_job(_load_manifest)
         integration_version = str(manifest.get("version", "unknown"))
     except Exception:
         integration_version = "unknown"

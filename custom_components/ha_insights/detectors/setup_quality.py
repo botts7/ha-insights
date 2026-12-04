@@ -28,7 +28,23 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from ..insight import Insight, InsightKind
+from ..lib.area_resolution import effective_area_id
 from .base import Detector, DetectorContext, register_detector
+
+
+def _device_area_map(hass: Any) -> dict[str, str | None]:
+    """device_id -> area_id, so entities that inherit their device's
+    area count as placed (same fix as #116 for location proposals)."""
+    try:
+        from homeassistant.helpers import device_registry as dr
+
+        return {d.id: d.area_id for d in dr.async_get(hass).devices.values()}
+    except Exception:
+        return {}
+
+
+def _entity_area(entry: Any, device_area: dict[str, str | None]) -> str | None:
+    return effective_area_id(entry.area_id, entry.device_id, device_area)
 
 if TYPE_CHECKING:
     pass
@@ -84,11 +100,12 @@ def _has_area_coverage(ctx: DetectorContext) -> tuple[bool, str]:
         )
 
         reg = er.async_get(ctx.hass)
+        device_area = _device_area_map(ctx.hass)
         for entry in reg.entities.values():
             if entry.disabled_by or entry.hidden_by:
                 continue
             total += 1
-            if entry.area_id:
+            if _entity_area(entry, device_area):
                 with_area += 1
         area_reg = ar.async_get(ctx.hass)
         n_areas = len(list(area_reg.async_list_areas()))
@@ -205,17 +222,19 @@ def _device_class_areas(
         for a in a_reg.async_list_areas()
     }
     all_areas.discard(None)
+    device_area = _device_area_map(ctx.hass)
     for ent in e_reg.entities.values():
         if ent.disabled_by or ent.hidden_by:
             continue
-        if not ent.area_id:
+        area_id = _entity_area(ent, device_area)
+        if not area_id:
             continue
         state = ctx.hass.states.get(ent.entity_id)
         if state is None:
             continue
         dc = state.attributes.get("device_class")
         if isinstance(dc, str) and dc.lower() in device_classes:
-            areas_with.add(ent.area_id)
+            areas_with.add(area_id)
     return (len(areas_with), len(all_areas))
 
 
@@ -253,18 +272,20 @@ def _has_multi_temp_per_class(ctx: DetectorContext) -> tuple[bool, str]:
     except ImportError:
         return (False, "registry not available")
     e_reg = er.async_get(ctx.hass)
+    device_area = _device_area_map(ctx.hass)
     by_class: dict[str, set[str]] = {}
     for ent in e_reg.entities.values():
         if ent.disabled_by or ent.hidden_by:
             continue
-        if not ent.area_id:
+        area_id = _entity_area(ent, device_area)
+        if not area_id:
             continue
         state = ctx.hass.states.get(ent.entity_id)
         if state is None:
             continue
         dc = state.attributes.get("device_class")
         if isinstance(dc, str):
-            by_class.setdefault(dc.lower(), set()).add(ent.area_id)
+            by_class.setdefault(dc.lower(), set()).add(area_id)
     qualifying = [c for c, areas in by_class.items() if len(areas) >= 2]
     return (
         len(qualifying) > 0,
