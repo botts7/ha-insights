@@ -21,7 +21,7 @@
       
       
       <link rel="icon" href="../assets/images/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.7">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
     
     
       
@@ -29,10 +29,10 @@
       
     
     
-      <link rel="stylesheet" href="../assets/stylesheets/main.ec1eaa64.min.css">
+      <link rel="stylesheet" href="../assets/stylesheets/main.57a0d79d.min.css">
       
         
-        <link rel="stylesheet" href="../assets/stylesheets/palette.ab4e12ef.min.css">
+        <link rel="stylesheet" href="../assets/stylesheets/palette.fb2fffe2.min.css">
       
       
 
@@ -631,6 +631,28 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#home_insightsset_user_automated-v1250" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        home_insights/set_user_automated (v1.25.0+)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#home_insightsset_device_offline_expected-v1250-admin" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        home_insights/set_device_offline_expected (v1.25.0+, admin)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#home_insightspurge_all" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -867,6 +889,28 @@
     <span class="md-ellipsis">
       
         home_insights/scan_now
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#home_insightsset_user_automated-v1250" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        home_insights/set_user_automated (v1.25.0+)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#home_insightsset_device_offline_expected-v1250-admin" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        home_insights/set_device_offline_expected (v1.25.0+, admin)
       
     </span>
   </a>
@@ -1229,6 +1273,14 @@
 <p>Run all registered detectors immediately against the current state buffer. Useful for testing detectors and for forcing an out-of-band scan.</p>
 <p><strong>Request:</strong> <code>{"id": 13, "type": "home_insights/scan_now"}</code></p>
 <p><strong>Response:</strong> <code>{"detectors_run": ["schedule", "cooccurrence", "long_tail", "orphan_device", "streak"], "insights_emitted": &lt;count&gt;}</code></p>
+<h2 id="home_insightsset_user_automated-v1250"><code>home_insights/set_user_automated</code> (v1.25.0+)<a class="headerlink" href="#home_insightsset_user_automated-v1250" title="Permanent link">&para;</a></h2>
+<p>Mark an insight as already automated by hand, or remove the mark. The mark is stored per pattern and entity, so it survives re-scans and cohort changes. Marked insights carry <code>"_user_marked"</code> in <code>conflicts_with</code> and a <code>{"alias": "Marked by you", "user_marked": "true"}</code> entry in <code>conflicts_with_links</code>.</p>
+<p><strong>Request:</strong> <code>{"id": 15, "type": "home_insights/set_user_automated", "insight_id": "&lt;id&gt;", "automated": true}</code></p>
+<p><strong>Errors:</strong> <code>not_found</code> if no insight has that id, or it references no entities.</p>
+<h2 id="home_insightsset_device_offline_expected-v1250-admin"><code>home_insights/set_device_offline_expected</code> (v1.25.0+, admin)<a class="headerlink" href="#home_insightsset_device_offline_expected-v1250-admin" title="Permanent link">&para;</a></h2>
+<p>Flag a device as offline on purpose (unplugged, but staying in HA), or clear the flag. While flagged, insights from the offline-type detectors (<code>unavailable_device_fixit</code>, <code>critical_device_offline</code>, <code>orphan_device</code>, <code>reboot_loop</code>) that reference the device are hidden and not emitted. The first scan after the device is back online (more of its entities available than unavailable) clears the flag. <code>list</code> reports the flag as <code>referenced_devices[].offline_expected</code>.</p>
+<p><strong>Request:</strong> <code>{"id": 16, "type": "home_insights/set_device_offline_expected", "device_id": "&lt;device_id&gt;", "expected": true}</code></p>
+<p><strong>Response:</strong> <code>{"offline_expected_devices": ["&lt;device_id&gt;", ...]}</code></p>
 <h2 id="home_insightspurge_all"><code>home_insights/purge_all</code><a class="headerlink" href="#home_insightspurge_all" title="Permanent link">&para;</a></h2>
 <p>Privacy nuke — clears in-memory buffer, all insights, and outbound-call audit. Pseudonym map and applied-history snapshots are preserved.</p>
 <p><strong>Request:</strong> <code>{"id": 14, "type": "home_insights/purge_all"}</code></p>
@@ -1352,10 +1404,10 @@
     
       
       
-      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["navigation.instant", "navigation.tracking", "navigation.sections", "navigation.top", "search.suggest", "search.highlight", "content.code.copy", "content.action.edit"], "search": "../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["navigation.instant", "navigation.tracking", "navigation.sections", "navigation.top", "search.suggest", "search.highlight", "content.code.copy", "content.action.edit"], "search": "../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
     
     
-      <script src="../assets/javascripts/bundle.d7400e89.min.js"></script>
+      <script src="../assets/javascripts/bundle.a5f9d56c.min.js"></script>
       
     
   </body>

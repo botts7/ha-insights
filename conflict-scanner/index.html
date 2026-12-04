@@ -23,7 +23,7 @@
       
       
       <link rel="icon" href="../assets/images/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.7">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
     
     
       
@@ -31,10 +31,10 @@
       
     
     
-      <link rel="stylesheet" href="../assets/stylesheets/main.ec1eaa64.min.css">
+      <link rel="stylesheet" href="../assets/stylesheets/main.57a0d79d.min.css">
       
         
-        <link rel="stylesheet" href="../assets/stylesheets/palette.ab4e12ef.min.css">
+        <link rel="stylesheet" href="../assets/stylesheets/palette.fb2fffe2.min.css">
       
       
 
@@ -704,8 +704,12 @@ automation does <strong>not</strong> match a "22:00 → lights off" insight.</p>
 </ul>
 <h2 id="when-the-scanner-is-wrong">When the scanner is wrong<a class="headerlink" href="#when-the-scanner-is-wrong" title="Permanent link">&para;</a></h2>
 <ul>
-<li><strong>False negative</strong> (covered, but no pill): use <strong>Dismiss</strong> on the insight — that is
-  the manual "I already have this" action today.</li>
+<li><strong>False negative</strong> (covered, but no pill): open the insight and click
+  <strong>Already automated</strong> (v1.25.0+). It gets the pill with a "Marked by you" chip, the
+  hide filter covers it, and it stays marked on future scans, even if the insight is
+  later grouped with similar entities. <strong>Unmark automated</strong> undoes it. Use this for
+  patterns automated outside HA's automation editor (Node-RED, AppDaemon, scripts,
+  device-side logic).</li>
 <li><strong>False positive</strong> (pill on something not actually covered): the pill is informational
   only; the insight remains fully applicable. Apply it as normal.</li>
 </ul>
@@ -785,10 +789,10 @@ post-detector annotation pass — detectors don't need to do anything. See
     
       
       
-      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["navigation.instant", "navigation.tracking", "navigation.sections", "navigation.top", "search.suggest", "search.highlight", "content.code.copy", "content.action.edit"], "search": "../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["navigation.instant", "navigation.tracking", "navigation.sections", "navigation.top", "search.suggest", "search.highlight", "content.code.copy", "content.action.edit"], "search": "../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
     
     
-      <script src="../assets/javascripts/bundle.d7400e89.min.js"></script>
+      <script src="../assets/javascripts/bundle.a5f9d56c.min.js"></script>
       
     
   </body>
