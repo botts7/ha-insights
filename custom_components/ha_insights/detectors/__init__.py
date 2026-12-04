@@ -527,6 +527,23 @@ async def run_all_detectors(
             "#116 retired-coverage load failed; scanning without it",
             exc_info=True,
         )
+    # #114 follow-up: patterns the user marked as already automated.
+    user_automated_coverage = RetiredCoverage()
+    try:
+        user_automated_coverage = await store.get_user_automated_coverage()
+    except Exception:
+        _LOGGER.debug("user-automated coverage load failed", exc_info=True)
+    # #116 follow-up: devices unplugged on purpose. Un-flag any that are
+    # back online before filtering, so their alerts resume this scan.
+    offline_expected_devices: frozenset[str] = frozenset()
+    if entry is not None:
+        try:
+            from .offline_expected_sync import sync_offline_expected
+
+            offline_expected_devices = sync_offline_expected(hass, entry)
+        except Exception:
+            _LOGGER.debug("offline-expected sync failed", exc_info=True)
+
 
     for name, detector_cls in DETECTORS.items():
         if cancel_event is not None and cancel_event.is_set():
@@ -617,6 +634,19 @@ async def run_all_detectors(
                     len(suppressed_by_managed),
                 )
 
+        # #116 follow-up: drop offline-type insights for devices the user
+        # unplugged on purpose.
+        if offline_expected_devices:
+            from ..lib.offline_expected import filter_offline_insights
+
+            insights, _parked = filter_offline_insights(
+                insights,
+                offline_expected_devices,
+                dict(hierarchy.device_of)
+                if hierarchy is not None
+                else dict(device_id_by_entity or {}),
+            )
+
         # #116: drop insights the user already retired (directly, or as
         # a member of a retired cohort) so they neither re-notify nor
         # change the id of the cohort they'd otherwise be merged into.
@@ -692,6 +722,23 @@ async def run_all_detectors(
                     insight = replace(
                         insight,
                         conflicts_with=tuple(conflicts),
+                        title=strip_already_automated_cta(insight.title),
+                    )
+
+            # #114 follow-up: the user marked this pattern as already
+            # automated. Same treatment as a scanner match.
+            if user_automated_coverage.member_keys and user_automated_coverage.covers(
+                insight_id=insight.id,
+                detector=insight.detector,
+                fingerprint=insight.fingerprint,
+            ):
+                from ..lib.title_cleanup import strip_already_automated_cta
+                from ..store.store import USER_AUTOMATED_MARKER
+
+                if USER_AUTOMATED_MARKER not in insight.conflicts_with:
+                    insight = replace(
+                        insight,
+                        conflicts_with=(*insight.conflicts_with, USER_AUTOMATED_MARKER),
                         title=strip_already_automated_cta(insight.title),
                     )
 

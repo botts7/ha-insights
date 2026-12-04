@@ -197,4 +197,19 @@ MIGRATIONS: dict[int, str] = {
 
     INSERT OR REPLACE INTO schema_version (version) VALUES (6);
     """,
+    # Manual "mark as already automated" (#114 follow-up). Stored per
+    # (detector, signature, entity) rather than per insight id, so a
+    # mark survives cohort id changes and the end-of-scan sweep. Same
+    # keying as lib/retired_coverage.
+    7: """
+    CREATE TABLE IF NOT EXISTS user_automated_patterns (
+        detector TEXT NOT NULL,
+        signature TEXT NOT NULL,
+        entity_id TEXT NOT NULL,
+        created_at REAL NOT NULL,
+        PRIMARY KEY (detector, signature, entity_id)
+    );
+
+    INSERT OR REPLACE INTO schema_version (version) VALUES (7);
+    """,
 }

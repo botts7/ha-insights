@@ -2538,6 +2538,17 @@ if (!customElements.get("bulk-area-assign-dialog")) {
 
 const CARD_PROTOCOL_VERSION = 1;
 const DEFAULT_MAX_ROWS = 8;
+/** Mirrors lib/offline_expected.OFFLINE_DETECTORS on the server. The
+ *  "Offline on purpose" button only shows on insights from these. */
+const OFFLINE_DETECTORS = new Set([
+    "unavailable_device_fixit",
+    "critical_device_offline",
+    "orphan_device",
+    "reboot_loop",
+]);
+/** Mirrors store.USER_AUTOMATED_MARKER: pseudo automation id in
+ *  conflicts_with when the user marked an insight as already automated. */
+const USER_AUTOMATED_MARKER = "_user_marked";
 class HaInsightsCard extends i {
     constructor() {
         super(...arguments);
@@ -7725,6 +7736,15 @@ ${JSON.stringify(value, null, 2)}
                 <strong>${d.name}</strong>
                 <span style="color: var(--secondary-text-color); font-size: 0.85em; margin-left: 6px;">${d.device_id.slice(0, 8)}…</span>
               </span>
+              ${OFFLINE_DETECTORS.has(insight.detector)
+            ? b `<button
+                    class="pill-action"
+                    title=${d.offline_expected
+                ? "Offline alerts for this device are paused. Click to resume them now."
+                : "You unplugged this on purpose. Pauses offline alerts for this device until it comes back online, then they resume on their own. Other detectors are not affected."}
+                    @click=${() => this._setDeviceOfflineExpected(d.device_id, !d.offline_expected)}
+                  >${d.offline_expected ? "Resume offline alerts" : "Offline on purpose"}</button>`
+            : A}
               ${d.managed
             ? b `<button
                     class="pill-action"
@@ -7742,6 +7762,71 @@ ${JSON.stringify(value, null, 2)}
         </ul>
       </div>
     `;
+    }
+    /** #116 follow-up: flag a device as offline on purpose (or clear it).
+     *  Flagging hides this device's offline-type insights right away, the
+     *  same thing the server does on the next list; un-flagging refreshes
+     *  so they come back. */
+    async _setDeviceOfflineExpected(deviceId, expected) {
+        if (!this.hass)
+            return;
+        try {
+            await this.hass.connection.sendMessagePromise({
+                type: "home_insights/set_device_offline_expected",
+                device_id: deviceId,
+                expected,
+            });
+            if (expected) {
+                this._insights = this._insights.filter((i) => !(OFFLINE_DETECTORS.has(i.detector) &&
+                    (i.referenced_devices ?? []).some((d) => d.device_id === deviceId)));
+                this._toast = "Offline alerts paused for this device until it's back online.";
+            }
+            else {
+                window.dispatchEvent(new CustomEvent("ha-insights-refresh"));
+                this._toast = "Offline alerts resumed for this device.";
+            }
+        }
+        catch (err) {
+            this._toast = `Failed: ${this._asMessage(err)}`;
+        }
+    }
+    /** #114 follow-up: mark (or unmark) an insight as already automated
+     *  by hand. Optimistic: add/remove the user marker so the pill and
+     *  the "hide already automated" filter react immediately. */
+    async _setUserAutomated(insight, automated) {
+        if (!this.hass)
+            return;
+        this._busyId = insight.id;
+        try {
+            await this.hass.connection.sendMessagePromise({
+                type: "home_insights/set_user_automated",
+                insight_id: insight.id,
+                automated,
+            });
+            const marker = USER_AUTOMATED_MARKER;
+            this._insights = this._insights.map((i) => {
+                if (i.id !== insight.id)
+                    return i;
+                const conflicts = i.conflicts_with.filter((c) => c !== marker);
+                const links = (i.conflicts_with_links ?? []).filter((l) => !l.user_marked);
+                return automated
+                    ? {
+                        ...i,
+                        conflicts_with: [...conflicts, marker],
+                        conflicts_with_links: [...links, { alias: "Marked by you", user_marked: "true" }],
+                    }
+                    : { ...i, conflicts_with: conflicts, conflicts_with_links: links };
+            });
+            this._toast = automated
+                ? "Marked as already automated. It stays marked on future scans."
+                : "Unmarked. It can be suggested as an automation again.";
+        }
+        catch (err) {
+            this._failModal(`Mark failed: ${this._asMessage(err)}`);
+        }
+        finally {
+            this._busyId = undefined;
+        }
     }
     /** Toggle a device's managed-externally flag. Optimistic UI: flip
      *  the local insight's `referenced_devices[].managed` immediately,
@@ -9623,6 +9708,29 @@ ${JSON.stringify(value, null, 2)}
                         ↺ Un-retire
                       </button>`
                             : A}
+                  ${insight.conflicts_with.includes(USER_AUTOMATED_MARKER)
+                            ? b `<button
+                        class="action"
+                        ?disabled=${busy}
+                        title="Remove your 'already automated' mark. The pattern can be suggested as an automation again."
+                        @click=${() => this._setUserAutomated(insight, false)}
+                      >
+                        Unmark automated
+                      </button>`
+                            : !insight.applied_at &&
+                                insight.conflicts_with.length === 0 &&
+                                (insight.kind === "automation_proposal" ||
+                                    insight.payload_format === "automation" ||
+                                    insight.payload_format === "blueprint")
+                                ? b `<button
+                          class="action"
+                          ?disabled=${busy}
+                          title="You already automate this some other way (Node-RED, a script, the device itself). Adds the 'already automated' pill so the hide filter covers it, and keeps it marked on future scans."
+                          @click=${() => this._setUserAutomated(insight, true)}
+                        >
+                          Already automated
+                        </button>`
+                                : A}
                   ${insight.applied_at
                             ? b `<button
                         class="action primary"

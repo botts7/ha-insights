@@ -58,8 +58,12 @@ automation does **not** match a "22:00 → lights off" insight.
 
 ## When the scanner is wrong
 
-- **False negative** (covered, but no pill): use **Dismiss** on the insight — that is
-  the manual "I already have this" action today.
+- **False negative** (covered, but no pill): open the insight and click
+  **Already automated** (v1.25.0+). It gets the pill with a "Marked by you" chip, the
+  hide filter covers it, and it stays marked on future scans, even if the insight is
+  later grouped with similar entities. **Unmark automated** undoes it. Use this for
+  patterns automated outside HA's automation editor (Node-RED, AppDaemon, scripts,
+  device-side logic).
 - **False positive** (pill on something not actually covered): the pill is informational
   only; the insight remains fully applicable. Apply it as normal.
 
