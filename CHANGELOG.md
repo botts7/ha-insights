@@ -4,6 +4,15 @@ All notable changes to this project are documented in this file. Format follows 
 
 ## [Unreleased]
 
+### Fixed — Detail dialog missing Dismiss / Snooze / Retire and device controls
+
+Re-bundles `static/panel.js` from the ha-insights-card fix. Insights with
+their own detail layout (unavailable device, reboot loop, hardware
+suggestion, stale automation, Wi-Fi find, state shift, physical device
+link, location proposal) opened a dialog with no Dismiss / Snooze / Retire
+buttons and no Devices section, so "Offline on purpose" (v1.25.0) never
+showed for the offline detectors it was built for. Frontend-only.
+
 ## [1.25.2] — 2026-12-04
 
 ### Fixed — Panel filter dropdowns hard to use (Discussion #113)
