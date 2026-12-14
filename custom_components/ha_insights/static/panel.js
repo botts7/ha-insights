@@ -8872,6 +8872,7 @@ ${JSON.stringify(value, null, 2)}
             </div>`
             : A}
         ${this._renderFixItBlock(payload)}
+        ${this._renderManagedDevicesSection(insight)}
       </div>
     `;
     }
@@ -8908,6 +8909,7 @@ ${JSON.stringify(value, null, 2)}
             </div>`
             : A}
         ${this._renderFixItBlock(payload)}
+        ${this._renderManagedDevicesSection(insight)}
       </div>
     `;
     }
@@ -8952,6 +8954,7 @@ ${JSON.stringify(value, null, 2)}
               ${disclaimer}
             </div>`
             : A}
+        ${this._renderManagedDevicesSection(insight)}
       </div>
     `;
     }
@@ -8983,6 +8986,7 @@ ${JSON.stringify(value, null, 2)}
               ${insight.explanation}
             </div>`
             : A}
+        ${this._renderManagedDevicesSection(insight)}
       </div>
     `;
     }
@@ -9015,6 +9019,7 @@ ${JSON.stringify(value, null, 2)}
               ${insight.explanation}
             </div>`
             : A}
+        ${this._renderManagedDevicesSection(insight)}
       </div>
     `;
     }
@@ -9060,6 +9065,7 @@ ${JSON.stringify(value, null, 2)}
         ${insight.explanation
             ? b `<div class="explanation">${insight.explanation}</div>`
             : A}
+        ${this._renderManagedDevicesSection(insight)}
       </div>
     `;
     }
@@ -9119,6 +9125,7 @@ ${JSON.stringify(value, null, 2)}
         ${insight.explanation
             ? b `<div class="explanation">${insight.explanation}</div>`
             : A}
+        ${this._renderManagedDevicesSection(insight)}
       </div>
     `;
     }
@@ -9173,6 +9180,7 @@ ${JSON.stringify(value, null, 2)}
           Confirm the suggestion via the bulk-area-assign dialog or override
           with a different area.
         </p>
+        ${this._renderManagedDevicesSection(insight)}
       </div>
     `;
     }
@@ -9521,7 +9529,8 @@ ${JSON.stringify(value, null, 2)}
                     && insight.payload_format !== "automation"
                     ? this._renderAuditBody(insight)
                     : this._hasSpecializedCardRenderer(insight)
-                        ? this._renderCardBody(insight)
+                        ? b `${this._renderCardBody(insight)}
+                      ${this._renderDialogFooter(insight, busy)}`
                         : b `
                 <div class="dialog-body">
                   ${this._renderModalError()}
@@ -9673,89 +9682,98 @@ ${JSON.stringify(value, null, 2)}
                       </div>`
                             : A}
                 </div>
-                <div class="dialog-footer">
-                  <button
-                    class="action"
-                    ?disabled=${busy}
-                    title="One-off 'not now'. Hidden from the panel, but the pattern can resurface on a future scan if it persists. Use Snooze for a known temporary skip, Retire for a permanent decision."
-                    @click=${() => this._dismiss(insight)}
-                  >
-                    Dismiss
-                  </button>
-                  ${insight.applied_at
-                            ? A
-                            : b `<button
-                        class="action"
-                        ?disabled=${busy}
-                        title="Hide for 7 days. After that, the next scan can re-emit this insight. For when you'll deal with it later — e.g. 'I'm travelling this week'."
-                        @click=${() => this._snooze(insight)}
-                      >
-                        Snooze 7d
-                      </button>`}
-                  ${insight.applied_at || insight.retired_at
-                            ? A
-                            : b `<button
-                        class="action retire"
-                        ?disabled=${busy}
-                        title="Permanent 'don't auto-suggest' for THIS specific suggestion-fingerprint. The same entity can still produce different findings from other detectors. Reversible from the history view."
-                        @click=${() => this._retire(insight)}
-                      >
-                        Retire
-                      </button>`}
-                  ${insight.retired_at
-                            ? b `<button
-                        class="action"
-                        ?disabled=${busy}
-                        title="Reverse the retire decision — this insight goes back into the active queue"
-                        @click=${() => this._unretire(insight)}
-                      >
-                        ↺ Un-retire
-                      </button>`
-                            : A}
-                  ${insight.conflicts_with.includes(USER_AUTOMATED_MARKER)
-                            ? b `<button
-                        class="action"
-                        ?disabled=${busy}
-                        title="Remove your 'already automated' mark. The pattern can be suggested as an automation again."
-                        @click=${() => this._setUserAutomated(insight, false)}
-                      >
-                        Unmark automated
-                      </button>`
-                            : !insight.applied_at &&
-                                insight.conflicts_with.length === 0 &&
-                                (insight.kind === "automation_proposal" ||
-                                    insight.payload_format === "automation" ||
-                                    insight.payload_format === "blueprint")
-                                ? b `<button
-                          class="action"
-                          ?disabled=${busy}
-                          title="You already automate this some other way (Node-RED, a script, the device itself). Adds the 'already automated' pill so the hide filter covers it, and keeps it marked on future scans."
-                          @click=${() => this._setUserAutomated(insight, true)}
-                        >
-                          Already automated
-                        </button>`
-                                : A}
-                  ${insight.applied_at
-                            ? b `<button
-                        class="action primary"
-                        ?disabled=${busy}
-                        title="Remove the automation and revert this insight to active"
-                        @click=${() => this._undo(insight)}
-                      >
-                        ${busy ? "undoing…" : "↶ Undo apply"}
-                      </button>`
-                            : insight.payload_format === "automation"
-                                ? b `<button
-                          class="action primary"
-                          ?disabled=${busy}
-                          @click=${() => this._apply(insight)}
-                        >
-                          ${busy ? "applying…" : "Apply"}
-                        </button>`
-                                : A}
-                </div>
+                ${this._renderDialogFooter(insight, busy)}
               `}
         </div>
+      </div>
+    `;
+    }
+    /** Dismiss / Snooze / Retire (and the apply-related actions) for the
+     *  detail dialog. Shared by the generic body and the specialized card
+     *  bodies (unavailable_device_fixit, reboot_loop, …) so a specialized
+     *  renderer can't silently drop the triage buttons. */
+    _renderDialogFooter(insight, busy) {
+        return b `
+      <div class="dialog-footer">
+        <button
+          class="action"
+          ?disabled=${busy}
+          title="One-off 'not now'. Hidden from the panel, but the pattern can resurface on a future scan if it persists. Use Snooze for a known temporary skip, Retire for a permanent decision."
+          @click=${() => this._dismiss(insight)}
+        >
+          Dismiss
+        </button>
+        ${insight.applied_at
+            ? A
+            : b `<button
+              class="action"
+              ?disabled=${busy}
+              title="Hide for 7 days. After that, the next scan can re-emit this insight. For when you'll deal with it later — e.g. 'I'm travelling this week'."
+              @click=${() => this._snooze(insight)}
+            >
+              Snooze 7d
+            </button>`}
+        ${insight.applied_at || insight.retired_at
+            ? A
+            : b `<button
+              class="action retire"
+              ?disabled=${busy}
+              title="Permanent 'don't auto-suggest' for THIS specific suggestion-fingerprint. The same entity can still produce different findings from other detectors. Reversible from the history view."
+              @click=${() => this._retire(insight)}
+            >
+              Retire
+            </button>`}
+        ${insight.retired_at
+            ? b `<button
+              class="action"
+              ?disabled=${busy}
+              title="Reverse the retire decision — this insight goes back into the active queue"
+              @click=${() => this._unretire(insight)}
+            >
+              ↺ Un-retire
+            </button>`
+            : A}
+        ${insight.conflicts_with.includes(USER_AUTOMATED_MARKER)
+            ? b `<button
+              class="action"
+              ?disabled=${busy}
+              title="Remove your 'already automated' mark. The pattern can be suggested as an automation again."
+              @click=${() => this._setUserAutomated(insight, false)}
+            >
+              Unmark automated
+            </button>`
+            : !insight.applied_at &&
+                insight.conflicts_with.length === 0 &&
+                (insight.kind === "automation_proposal" ||
+                    insight.payload_format === "automation" ||
+                    insight.payload_format === "blueprint")
+                ? b `<button
+                class="action"
+                ?disabled=${busy}
+                title="You already automate this some other way (Node-RED, a script, the device itself). Adds the 'already automated' pill so the hide filter covers it, and keeps it marked on future scans."
+                @click=${() => this._setUserAutomated(insight, true)}
+              >
+                Already automated
+              </button>`
+                : A}
+        ${insight.applied_at
+            ? b `<button
+              class="action primary"
+              ?disabled=${busy}
+              title="Remove the automation and revert this insight to active"
+              @click=${() => this._undo(insight)}
+            >
+              ${busy ? "undoing…" : "↶ Undo apply"}
+            </button>`
+            : insight.payload_format === "automation"
+                ? b `<button
+                class="action primary"
+                ?disabled=${busy}
+                @click=${() => this._apply(insight)}
+              >
+                ${busy ? "applying…" : "Apply"}
+              </button>`
+                : A}
       </div>
     `;
     }
