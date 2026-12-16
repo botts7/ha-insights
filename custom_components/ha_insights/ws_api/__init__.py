@@ -2250,8 +2250,15 @@ async def ws_recorder_status(
         # (`get_significant_states`). HA-core review safe — no
         # `db_schema` / SQLAlchemy `select()` / private session
         # access. Walks a small set of candidate depths and finds
-        # the deepest one that still returns data.
+        # the deepest one that still returns data. HA requires
+        # entity_ids (None raises, and HA's recorder logs that at
+        # ERROR), so probe every current entity, read here on the
+        # event loop before handing off to the executor.
+        probe_entity_ids = hass.states.async_entity_ids()
+
         def _probe_oldest_age_days() -> int | None:
+            if not probe_entity_ids:
+                return None
             try:
                 from homeassistant.components.recorder.history import (
                     get_significant_states,
@@ -2265,8 +2272,8 @@ async def ws_recorder_status(
             # Candidate depths in days. Walks from CLOSE to FAR
             # so we accumulate the deepest "yes" answer. Stops as
             # soon as a probe returns empty — that's our retention
-            # ceiling. Each probe is a 1-hour slice with no entity
-            # filter, so it's cheap (recorder reads one tiny page).
+            # ceiling. Each probe is a 1-hour slice, so it's cheap
+            # (recorder reads one tiny page).
             probes_days = (
                 1, 3, 7, 14, 30, 60, 90,
                 120, 150, 180, 210, 270, 365,
@@ -2281,7 +2288,7 @@ async def ws_recorder_status(
                         hass,
                         start,
                         end,
-                        None,  # all entities — tiny probe slice
+                        probe_entity_ids,  # tiny 1-hour probe slice
                         significant_changes_only=True,
                         minimal_response=True,
                         no_attributes=True,

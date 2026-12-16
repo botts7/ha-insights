@@ -4,6 +4,16 @@ All notable changes to this project are documented in this file. Format follows 
 
 ## [Unreleased]
 
+### Fixed — "entity_ids must be provided" error from the recorder-depth probes
+
+The audit rollup and the recorder-status check work out how far back the
+recorder goes by asking for one hour of history at increasing depths.
+They passed `entity_ids=None` to `get_significant_states`, which current
+HA rejects with `ValueError: entity_ids must be provided`. HA's recorder
+logged that at ERROR with a traceback each time, and both probes then
+reported the recorder's depth as unknown. They now pass the current
+entity IDs.
+
 ## [1.25.3] — 2026-12-14
 
 ### Fixed — Detail dialog missing Dismiss / Snooze / Retire and device controls

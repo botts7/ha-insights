@@ -402,8 +402,10 @@ async def _probe_recorder_oldest_ts(
 
     Walks `_RECORDER_PROBE_DAYS` from shallow to deep until a probe
     returns empty — the depth before that is the retention ceiling.
-    Each probe is a 1-hour slice with no entity filter, so the
-    recorder reads one tiny page per depth.
+    Each probe is a 1-hour slice across every current entity, so the
+    recorder reads one tiny page per depth. Current HA requires
+    entity_ids (None raises ValueError, which HA's recorder logs at
+    ERROR before we can catch it).
 
     Routes through the recorder's own executor so we serialise
     against in-flight writes instead of fighting the default pool.
@@ -420,6 +422,10 @@ async def _probe_recorder_oldest_ts(
         rec = get_instance(hass)
     except Exception:
         return None
+    # Read on the event loop, before handing off to the executor.
+    entity_ids = hass.states.async_entity_ids()
+    if not entity_ids:
+        return None
 
     def _probe_sync() -> float | None:
         now_dt = datetime.now(tz=UTC)
@@ -432,7 +438,7 @@ async def _probe_recorder_oldest_ts(
                     hass,
                     start,
                     end,
-                    None,
+                    entity_ids,
                     significant_changes_only=True,
                     minimal_response=True,
                     no_attributes=True,
