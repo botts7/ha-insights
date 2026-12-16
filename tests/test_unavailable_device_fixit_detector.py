@@ -305,7 +305,7 @@ async def test_recorder_fallback_rescues_post_restart_entity(
     async def _fake_recorder(_hass, eids, *, lookback_days, now):
         # Verify the helper got called with the right entity
         assert "sensor.dead_for_weeks" in eids
-        return {"sensor.dead_for_weeks": true_unavail_since}
+        return {"sensor.dead_for_weeks": true_unavail_since}, set()
 
     monkeypatch.setattr(mod, "_recorder_unavailable_since", _fake_recorder)
     insights = await UnavailableDeviceFixItDetector().scan(_ctx(states))
@@ -338,7 +338,7 @@ async def test_recorder_fallback_only_runs_for_suspect_entities(
 
     async def _fake_recorder(_hass, eids, *, lookback_days, now):
         called_with["eids"] = list(eids)
-        return {}
+        return {}, set()
 
     monkeypatch.setattr(mod, "_recorder_unavailable_since", _fake_recorder)
     await UnavailableDeviceFixItDetector().scan(_ctx(states))
@@ -359,7 +359,7 @@ async def test_recorder_returns_nothing_falls_back_to_live(
     states = [_state("sensor.fresh", "unavailable", hours_ago=10)]
 
     async def _fake_recorder(_hass, eids, *, lookback_days, now):
-        return {}
+        return {}, set()
 
     monkeypatch.setattr(mod, "_recorder_unavailable_since", _fake_recorder)
     insights = await UnavailableDeviceFixItDetector().scan(_ctx(states))
@@ -382,7 +382,7 @@ async def test_recorder_says_recently_alive_does_not_emit(
     recent_good = datetime.now(tz=UTC) - timedelta(hours=12)
 
     async def _fake_recorder(_hass, eids, *, lookback_days, now):
-        return {"sensor.recent_drop": recent_good}
+        return {"sensor.recent_drop": recent_good}, set()
 
     monkeypatch.setattr(mod, "_recorder_unavailable_since", _fake_recorder)
     insights = await UnavailableDeviceFixItDetector().scan(_ctx(states))
@@ -411,7 +411,7 @@ async def test_uses_min_of_live_and_recorder_timestamps(
     ]
 
     async def _fake_recorder(_hass, eids, *, lookback_days, now):
-        return {"sensor.x": recorder_ts}
+        return {"sensor.x": recorder_ts}, set()
 
     monkeypatch.setattr(mod, "_recorder_unavailable_since", _fake_recorder)
     insights = await UnavailableDeviceFixItDetector().scan(_ctx(states))
@@ -419,3 +419,97 @@ async def test_uses_min_of_live_and_recorder_timestamps(
     # 100h falls in 72-168 bucket → 0.78
     assert insights[0].confidence == pytest.approx(0.78)
     assert insights[0].payload["hours_unavailable"] == pytest.approx(100, abs=1)
+
+
+# ---------- Lower bound when the recorder never saw it working --------
+
+
+@pytest.mark.asyncio
+async def test_recorder_lower_bound_says_at_least(monkeypatch) -> None:
+    """The recorder only ever saw the entity unavailable, so its earliest
+    row is a floor: the card says "at least", not an exact duration."""
+    from custom_components.ha_insights.detectors import (
+        unavailable_device_fixit as mod,
+    )
+
+    states = [_state("sensor.long_dead", "unavailable", hours_ago=1, friendly="Long Dead")]
+    floor = datetime.now(tz=UTC) - timedelta(days=10, minutes=5)
+
+    async def _fake_recorder(_hass, eids, *, lookback_days, now):
+        return {"sensor.long_dead": floor}, {"sensor.long_dead"}
+
+    monkeypatch.setattr(mod, "_recorder_unavailable_since", _fake_recorder)
+    insights = await UnavailableDeviceFixItDetector().scan(_ctx(states))
+
+    assert len(insights) == 1
+    assert insights[0].title == "`Long Dead` unavailable for at least 10 days — diagnose connection"
+    assert insights[0].payload["duration_is_lower_bound"] is True
+    assert insights[0].confidence == pytest.approx(0.88)
+
+
+@pytest.mark.asyncio
+async def test_exact_duration_has_no_at_least() -> None:
+    insights = await UnavailableDeviceFixItDetector().scan(
+        _ctx([_state("sensor.x", "unavailable", hours_ago=100, friendly="X")])
+    )
+    assert insights[0].title == "`X` unavailable for 4 days — diagnose connection"
+    assert insights[0].payload["duration_is_lower_bound"] is False
+
+
+class _FakeRecorder:
+    async def async_add_executor_job(self, func):
+        return func()
+
+
+def _patch_recorder(monkeypatch, rows_by_entity) -> None:
+    import homeassistant.components.recorder as recorder_mod
+    import homeassistant.components.recorder.history as history_mod
+
+    def _fake_significant_states(_hass, start, end, entity_ids, **_kw):
+        return {eid: rows_by_entity.get(eid, []) for eid in entity_ids}
+
+    monkeypatch.setattr(recorder_mod, "get_instance", lambda _hass: _FakeRecorder())
+    monkeypatch.setattr(history_mod, "get_significant_states", _fake_significant_states)
+
+
+def _row(state: str, when: datetime) -> dict[str, Any]:
+    return {"state": state, "last_changed": when.isoformat()}
+
+
+@pytest.mark.asyncio
+async def test_recorder_floor_is_earliest_row_not_window_start(monkeypatch) -> None:
+    """A per-entity purge keeps only 3 days of an entity that's been
+    dead for months. Claiming the full 14-day window would invent 11
+    days of history; the floor is the earliest row the recorder has."""
+    import asyncio
+
+    from custom_components.ha_insights.detectors.unavailable_device_fixit import (
+        _recorder_unavailable_since,
+    )
+
+    now = datetime.now(tz=UTC)
+    earliest = now - timedelta(days=3)
+    _patch_recorder(
+        monkeypatch,
+        {
+            "sensor.purged": [
+                _row("unavailable", earliest),
+                _row("unavailable", now - timedelta(days=1)),
+            ],
+            "sensor.came_back": [
+                _row("unavailable", now - timedelta(days=5)),
+                _row("21.5", now - timedelta(days=4)),
+                _row("unavailable", now - timedelta(days=2)),
+            ],
+        },
+    )
+    hass = _FakeHass([])
+    hass.loop = asyncio.get_running_loop()
+
+    since, lower_bounds = await _recorder_unavailable_since(
+        hass, ["sensor.purged", "sensor.came_back"], lookback_days=14, now=now
+    )
+
+    assert since["sensor.purged"] == earliest
+    assert since["sensor.came_back"] == now - timedelta(days=4)
+    assert lower_bounds == {"sensor.purged"}

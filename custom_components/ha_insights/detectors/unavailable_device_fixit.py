@@ -72,9 +72,9 @@ _HOURS_THRESHOLD = 48
 # How far back to query recorder when the live `last_changed` is
 # suspect (post-restart reset). HA's recorder retention defaults to
 # 10 days; we'd query 14 to also catch installs with extended
-# retention. Entities continuously unavailable longer than this
-# get a lower-bound timestamp at the start of the window, which
-# still trips the 48-hour gate correctly.
+# retention. Entities unavailable in every row the recorder still
+# holds get their earliest row as a lower bound: the card then says
+# "at least N days" rather than a duration we can't see.
 _RECORDER_LOOKBACK_DAYS = 14
 
 # How many entity_ids to feed `get_significant_states` per call.
@@ -210,8 +210,12 @@ class UnavailableDeviceFixItDetector(Detector):
         # unavailable ever since. Bulk query (one recorder call, not
         # one per entity).
         recorder_unavailable_since: dict[str, datetime] = {}
+        lower_bounds: set[str] = set()
         if suspect_eids:
-            recorder_unavailable_since = await _recorder_unavailable_since(
+            (
+                recorder_unavailable_since,
+                lower_bounds,
+            ) = await _recorder_unavailable_since(
                 ctx.hass,
                 suspect_eids,
                 lookback_days=_RECORDER_LOOKBACK_DAYS,
@@ -223,9 +227,11 @@ class UnavailableDeviceFixItDetector(Detector):
         # recorder has a clearer picture.
         for state, live_last_changed in candidates:
             effective_since = live_last_changed
+            is_lower_bound = False
             recorder_ts = recorder_unavailable_since.get(state.entity_id)
             if recorder_ts is not None and recorder_ts < live_last_changed:
                 effective_since = recorder_ts
+                is_lower_bound = state.entity_id in lower_bounds
             if effective_since > cutoff:
                 continue
             insight = self._build_insight(
@@ -234,6 +240,7 @@ class UnavailableDeviceFixItDetector(Detector):
                 now=now,
                 ctx=ctx,
                 e_reg=e_reg,
+                lower_bound=is_lower_bound,
             )
             if insight is not None:
                 insights.append(insight)
@@ -255,23 +262,28 @@ class UnavailableDeviceFixItDetector(Detector):
         now: datetime,
         ctx: DetectorContext,
         e_reg,
+        lower_bound: bool = False,
     ) -> Insight | None:
+        """``lower_bound``: ``last_changed`` is only the earliest history
+        we have, so the entity has been unavailable for AT LEAST this
+        long. The confidence tier is the floor's tier."""
         entity_id = state.entity_id
         friendly = state.attributes.get("friendly_name") or entity_id
         hours_stuck = int((now - last_changed).total_seconds() // 3600)
+        prefix = "unavailable for at least" if lower_bound else "unavailable for"
 
         if hours_stuck >= 720:
             confidence = _CONFIDENCE_720_PLUS
-            severity_label = f"unavailable for {hours_stuck // 24} days"
+            severity_label = f"{prefix} {hours_stuck // 24} days"
         elif hours_stuck >= 168:
             confidence = _CONFIDENCE_168_720
-            severity_label = f"unavailable for {hours_stuck // 24} days"
+            severity_label = f"{prefix} {hours_stuck // 24} days"
         elif hours_stuck >= 72:
             confidence = _CONFIDENCE_72_168
-            severity_label = f"unavailable for {hours_stuck // 24} days"
+            severity_label = f"{prefix} {hours_stuck // 24} days"
         else:
             confidence = _CONFIDENCE_48_72
-            severity_label = f"unavailable for {hours_stuck} hours"
+            severity_label = f"{prefix} {hours_stuck} hours"
 
         # Integration / area lookups — best-effort, all guarded.
         integration = _integration_for_entity(e_reg, entity_id)
@@ -291,6 +303,7 @@ class UnavailableDeviceFixItDetector(Detector):
             "current_state": state.state,
             "last_changed_iso": last_changed.isoformat(),
             "hours_unavailable": hours_stuck,
+            "duration_is_lower_bound": lower_bound,
             "integration": integration,
             "iot_class": iot_class,
             "threshold_hours": _HOURS_THRESHOLD,
@@ -445,10 +458,13 @@ async def _recorder_unavailable_since(
     *,
     lookback_days: int,
     now: datetime,
-) -> dict[str, datetime]:
+) -> tuple[dict[str, datetime], set[str]]:
     """For each entity_id, return the timestamp of the MOST RECENT
     non-unavailable state in recorder history. Entity has been
     continuously unavailable since at least then.
+
+    Returns ``(since, lower_bounds)``. ``lower_bounds`` holds the
+    entities whose timestamp is only the earliest history we have.
 
     Why: HA restart resets ``state.last_changed`` for many
     integrations (Tuya cloud, polling-only integrations, etc.).
@@ -458,11 +474,15 @@ async def _recorder_unavailable_since(
     preserves the true history across restarts.
 
     If the entity has NO non-unavailable state in the lookback
-    window, returns the start of the window — a conservative lower
-    bound that still trips the 48-hour gate. Failures (recorder
-    unavailable, query timeout, etc.) are swallowed and result in
-    that entity being absent from the returned dict; the caller
-    then falls back to the live ``last_changed`` for those.
+    window, returns its earliest row and lists it in ``lower_bounds``:
+    it has been unavailable for at least that long, maybe much longer.
+    That is the window start when the recorder holds a state from
+    before it, and later when the entity's history was purged sooner
+    (per-entity purges, or retention shorter than the window).
+
+    Failures (recorder unavailable, query timeout, etc.) are swallowed
+    and result in that entity being absent from the returned dict; the
+    caller then falls back to the live ``last_changed`` for those.
 
     v1.14.9: chunks entity_ids into batches of ``_RECORDER_BATCH_SIZE``
     to avoid SQLite parameter limits + recorder query timeouts on
@@ -475,7 +495,7 @@ async def _recorder_unavailable_since(
     so the query cooperates with concurrent writes.
     """
     if not entity_ids:
-        return {}
+        return {}, set()
 
     try:
         from homeassistant.components.recorder import get_instance
@@ -487,10 +507,11 @@ async def _recorder_unavailable_since(
             "unavailable_device_fixit: recorder component unavailable; "
             "skipping recorder fallback (live last_changed only)"
         )
-        return {}
+        return {}, set()
 
     start = now - timedelta(days=lookback_days)
     out: dict[str, datetime] = {}
+    lower_bounds: set[str] = set()
 
     # Chunk to avoid recorder-query stress on large installs.
     # SQLAlchemy / SQLite handle large IN-clauses fine up to ~32k
@@ -521,7 +542,7 @@ async def _recorder_unavailable_since(
             "unavailable_device_fixit: could not acquire recorder instance",
             exc_info=True,
         )
-        return {}
+        return {}, set()
 
     n_batches = len(batches)
     for batch_idx, batch in enumerate(batches):
@@ -603,11 +624,14 @@ async def _recorder_unavailable_since(
             rows = result.get(eid) or []
             total_rows += len(rows)
             most_recent_non_unavail: datetime | None = None
+            earliest_row: datetime | None = None
             for row in rows:
                 row_state = _row_state_value(row)
+                ts = _row_state_timestamp(row)
+                if ts is not None and (earliest_row is None or ts < earliest_row):
+                    earliest_row = ts
                 if row_state is None or row_state in _DIAGNOSTIC_STATES:
                     continue
-                ts = _row_state_timestamp(row)
                 if ts is None:
                     continue
                 if (
@@ -619,9 +643,11 @@ async def _recorder_unavailable_since(
                 out[eid] = most_recent_non_unavail
             elif rows:
                 # Recorder has rows but ALL were unavailable/unknown —
-                # entity has been continuously dead through the window.
-                # Use start as a conservative lower bound.
-                out[eid] = start
+                # entity has been dead for as far back as the recorder
+                # can see. Its earliest row is a lower bound: the window
+                # start, or later if the entity's history was purged.
+                out[eid] = earliest_row or start
+                lower_bounds.add(eid)
             # else: no recorder history at all → leave eid absent so
             # the caller falls back to live last_changed.
 
@@ -641,7 +667,7 @@ async def _recorder_unavailable_since(
             failed_batches,
             len(batches),
         )
-    return out
+    return out, lower_bounds
 
 
 def _row_state_value(row) -> str | None:
