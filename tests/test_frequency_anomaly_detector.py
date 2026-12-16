@@ -378,6 +378,37 @@ async def test_entity_recorded_for_one_day_is_not_flagged() -> None:
 
 
 @pytest.mark.asyncio
+async def test_old_availability_flips_do_not_stretch_coverage() -> None:
+    """An entity that went unavailable 12 days ago and has only been
+    really active since yesterday has one day of baseline. The ignored
+    `unavailable` event mustn't count as 12 days of coverage."""
+    buf = StateEventBuffer(max_age=timedelta(days=30))
+    today_start = _today_start(datetime.now(tz=UTC))
+    _seed_anchor(buf, today_start)
+    buf.add(
+        _ev(
+            today_start - timedelta(days=12),
+            "binary_sensor.porch_motion",
+            new_state="unavailable",
+        )
+    )
+    _seed_baseline(
+        buf,
+        entity_id="binary_sensor.porch_motion",
+        today_start=today_start,
+        daily=340,
+        days=1,
+    )
+    _seed_today(
+        buf,
+        entity_id="binary_sensor.porch_motion",
+        today_start=today_start,
+        count=400,
+    )
+    assert await FrequencyAnomalyDetector().scan(_ctx(buf)) == []
+
+
+@pytest.mark.asyncio
 async def test_baseline_averaged_over_covered_days() -> None:
     """Eight days at 10/day is a 10/day baseline, not 80/13 ≈ 6.2/day.
 

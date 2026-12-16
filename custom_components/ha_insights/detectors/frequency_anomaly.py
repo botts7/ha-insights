@@ -236,16 +236,14 @@ class FrequencyAnomalyDetector(Detector):
         baseline_daily_counts: dict[str, dict[date, int]] = defaultdict(
             lambda: defaultdict(int)
         )
-        # Each entity's first event in the baseline window, so the
-        # baseline is averaged over the days the buffer holds for it
+        # Each entity's first counted event in the baseline window, so
+        # the baseline is averaged over the days the buffer holds for it
         # rather than all 13 (missing days aren't zero-activity days).
+        # Taken after the availability filter, like the counts it
+        # divides: old `unavailable` flips must not stretch coverage.
         baseline_first_seen: dict[str, datetime] = {}
 
         for ev in events:
-            if ev.timestamp < today_start_utc:
-                seen = baseline_first_seen.get(ev.entity_id)
-                if seen is None or ev.timestamp < seen:
-                    baseline_first_seen[ev.entity_id] = ev.timestamp
             # v1.5.16 (extracted to lib/event_filters.py): skip
             # `unavailable` ↔ X transitions. HA fires state_changed
             # on every availability flip; counting those as state
@@ -257,6 +255,9 @@ class FrequencyAnomalyDetector(Detector):
                 today_counts[ev.entity_id] += 1
             else:
                 baseline_counts[ev.entity_id] += 1
+                seen = baseline_first_seen.get(ev.entity_id)
+                if seen is None or ev.timestamp < seen:
+                    baseline_first_seen[ev.entity_id] = ev.timestamp
                 if getattr(ev, "source", "live") == "recorder":
                     baseline_recorder_count[ev.entity_id] += 1
                 else:
