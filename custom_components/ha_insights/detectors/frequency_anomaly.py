@@ -30,12 +30,13 @@ from .base import Detector, DetectorContext, Maturity, register_detector
 
 _LOGGER = logging.getLogger(__name__)
 
-# v1.8.1: per-candidate tuple shape. Six fields: ratio, entity_id,
+# v1.8.1: per-candidate tuple shape. Seven fields: ratio, entity_id,
 # today_count, baseline_per_day (post-changepoint when applicable),
-# baseline_truncated_from (date of detected shift, or None), and
-# shift_magnitude (0.0 when no shift). Kept as a tuple for cheap
-# sort by ratio at the cap step.
-_Candidate = tuple[float, str, int, float, "date | None", float]
+# baseline_truncated_from (date of detected shift, or None),
+# shift_magnitude (0.0 when no shift), and baseline_days_covered (days
+# of history behind the baseline, or None for the full window). Kept as
+# a tuple for cheap sort by ratio at the cap step.
+_Candidate = tuple[float, str, int, float, "date | None", float, "float | None"]
 
 
 def _build_count_series(
@@ -377,6 +378,7 @@ class FrequencyAnomalyDetector(Detector):
                 cp_baseline_per_day,
                 baseline_truncated_from,
                 shift_magnitude,
+                coverage_days if coverage_days < baseline_days else None,
             ))
 
         # v1.4: group fan-out filter. When a group entity (e.g.
@@ -455,6 +457,7 @@ class FrequencyAnomalyDetector(Detector):
             baseline_per_day,
             baseline_truncated_from,
             shift_magnitude,
+            baseline_days_covered,
         ) in all_candidates:
             insights.append(
                 self._build_insight(
@@ -462,6 +465,7 @@ class FrequencyAnomalyDetector(Detector):
                     today_count=today_count,
                     baseline_truncated_from=baseline_truncated_from,
                     shift_magnitude=shift_magnitude,
+                    baseline_days_covered=baseline_days_covered,
                     baseline_per_day=baseline_per_day,
                     ratio=ratio,
                     today_date=today_start_local.date().isoformat(),
@@ -479,6 +483,7 @@ class FrequencyAnomalyDetector(Detector):
         today_date: str,
         baseline_truncated_from: date | None = None,
         shift_magnitude: float = 0.0,
+        baseline_days_covered: float | None = None,
     ) -> Insight:
         # Confidence ramps from 0.6 at 3x to 1.0 at 10x and beyond. Anything
         # below 3x has already been filtered out above; we just clamp.
@@ -500,9 +505,17 @@ class FrequencyAnomalyDetector(Detector):
                 "Stuck loop relative to the new pattern?"
             )
         else:
+            # Say how much history the baseline rests on when it's less
+            # than the full window, so a short-history baseline is
+            # visible on the card rather than looking like 13 days.
+            over = (
+                f" over {round(baseline_days_covered, 1):g} days"
+                if baseline_days_covered is not None
+                else ""
+            )
             title = (
                 f"{entity_id} fired {today_count} times today "
-                f"(~{baseline_per_day:.1f}/day baseline, {ratio:.1f}x). "
+                f"(~{baseline_per_day:.1f}/day baseline{over}, {ratio:.1f}x). "
                 "Stuck loop, manual override, or genuine event burst?"
             )
 

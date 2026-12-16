@@ -333,6 +333,8 @@ async def test_stable_baseline_no_changepoint_metadata() -> None:
     assert len(insights) == 1
     assert "_baseline_changepoint" not in insights[0].payload
     assert "NEW baseline" not in insights[0].title
+    # Full 13-day history: the title doesn't mention how many days.
+    assert "/day baseline, " in insights[0].title
 
 
 # --- Baseline over the days the buffer actually holds ---
@@ -404,7 +406,7 @@ async def test_baseline_averaged_over_covered_days() -> None:
             assert insights == []
             continue
         assert len(insights) == 1
-        assert "~10.0/day baseline" in insights[0].title
+        assert "(~10.0/day baseline over 8 days, 10.0x)" in insights[0].title
 
 
 @pytest.mark.asyncio
@@ -429,5 +431,5 @@ async def test_part_covered_first_day_counts_as_part_of_a_day() -> None:
     )
     insights = await FrequencyAnomalyDetector().scan(_ctx(buf))
     assert len(insights) == 1
-    assert "~10.0/day baseline" in insights[0].title
+    assert "(~10.0/day baseline over 7.5 days, 10.0x)" in insights[0].title
     assert "_baseline_changepoint" not in insights[0].payload
