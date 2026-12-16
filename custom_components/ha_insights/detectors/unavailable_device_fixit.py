@@ -125,15 +125,28 @@ _EXCLUDED_DOMAINS = frozenset({
 # (Issue #112, 2026-05-31): windy_webcams image entities flagged as
 # "unavailable for 8 days" while displaying live images.
 #
+# Add `ai_task`, `conversation`, `notify`, `stt`, `tts` and
+# `wake_word`. Like button, their state is when the entity was last
+# used (last activity / processed / loaded / notified / detected), so
+# it stays "unknown" until first use. Field report: an OpenAI
+# integration's conversation, STT, TTS and AI-task entities, never
+# used, flagged as "unavailable for at least 8 days".
+#
 # For these domains we still flag `state == "unavailable"` (the
 # underlying integration is genuinely broken), just not `"unknown"`
 # (which is the expected pre-activation default).
 _DOMAINS_UNKNOWN_IS_NORMAL = frozenset({
+    "ai_task",
     "button",
+    "conversation",
     "event",
     "image",
     "input_button",
+    "notify",
+    "stt",
     "tag",
+    "tts",
+    "wake_word",
 })
 
 

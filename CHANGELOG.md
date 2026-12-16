@@ -4,6 +4,16 @@ All notable changes to this project are documented in this file. Format follows 
 
 ## [Unreleased]
 
+### Fixed — Never-used AI agents flagged as unavailable devices
+
+Conversation agents, speech-to-text, text-to-speech, AI task, notify and
+wake word entities hold the time they were last used as their state, so
+they sit at `unknown` until first use, as buttons and events do. The
+unavailable-device detector flagged them as "unavailable for N days";
+e.g. an OpenAI integration's agents that hadn't been used yet. `unknown`
+is now normal for `ai_task`, `conversation`, `notify`, `stt`, `tts` and
+`wake_word`. `unavailable` is still flagged.
+
 ## [1.25.3] — 2026-12-14
 
 ### Fixed — Detail dialog missing Dismiss / Snooze / Retire and device controls

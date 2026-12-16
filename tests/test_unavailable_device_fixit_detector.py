@@ -204,6 +204,35 @@ async def test_unavailable_state_still_flagged_for_unknown_is_normal_domains() -
     assert len(insights) == 2
 
 
+@pytest.mark.asyncio
+async def test_unknown_state_skipped_for_last_used_timestamp_domains() -> None:
+    """Conversation agents, STT, TTS, AI tasks, notify and wake word
+    entities hold their last-used time as state: "unknown" until first
+    use. A never-used OpenAI agent isn't a broken device."""
+    states = [
+        _state("conversation.openai_conversation", "unknown", hours_ago=200),
+        _state("stt.openai_stt", "unknown", hours_ago=200),
+        _state("tts.openai_tts", "unknown", hours_ago=200),
+        _state("ai_task.openai_ai_task", "unknown", hours_ago=200),
+        _state("notify.mobile_app_phone", "unknown", hours_ago=200),
+        _state("wake_word.openwakeword", "unknown", hours_ago=200),
+    ]
+    insights = await UnavailableDeviceFixItDetector().scan(_ctx(states))
+    assert insights == []
+
+
+@pytest.mark.asyncio
+async def test_unavailable_still_flagged_for_last_used_timestamp_domains() -> None:
+    """An agent whose integration failed (bad key, no credit) goes
+    "unavailable": still flagged."""
+    states = [
+        _state("conversation.openai_conversation", "unavailable", hours_ago=200),
+        _state("tts.openai_tts", "unavailable", hours_ago=200),
+    ]
+    insights = await UnavailableDeviceFixItDetector().scan(_ctx(states))
+    assert len(insights) == 2
+
+
 # ---------- Payload structure ---------------------------------------
 
 
