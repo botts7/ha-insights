@@ -393,6 +393,13 @@ _RECORDER_PROBE_DAYS: tuple[int, ...] = (
     1, 3, 7, 14, 30, 60, 90, 120, 150, 180, 210, 270, 365,
 )
 
+# Entities per probe query. The probe stops at the first batch with
+# data, so a depth inside retention usually costs one small query; only
+# the depth past retention walks every batch. Same size as the
+# unavailable-device lookup, where one bulk call over 1,600 entities
+# came back silently empty.
+_RECORDER_PROBE_BATCH = 200
+
 
 async def _probe_recorder_oldest_ts(
     hass: HomeAssistant,
@@ -402,8 +409,9 @@ async def _probe_recorder_oldest_ts(
 
     Walks `_RECORDER_PROBE_DAYS` from shallow to deep until a probe
     returns empty — the depth before that is the retention ceiling.
-    Each probe is a 1-hour slice across every current entity, so the
-    recorder reads one tiny page per depth. Current HA requires
+    Each probe is a 1-hour slice across the current entities, in
+    batches of `_RECORDER_PROBE_BATCH`, stopping at the first batch with
+    data, so the recorder reads one tiny page per depth. Current HA requires
     entity_ids (None raises ValueError, which HA's recorder logs at
     ERROR before we can catch it).
 
@@ -434,14 +442,17 @@ async def _probe_recorder_oldest_ts(
             start = now_dt - timedelta(days=days)
             end = start + timedelta(hours=1)
             try:
-                result = get_significant_states(
-                    hass,
-                    start,
-                    end,
-                    entity_ids,
-                    significant_changes_only=True,
-                    minimal_response=True,
-                    no_attributes=True,
+                result = any(
+                    get_significant_states(
+                        hass,
+                        start,
+                        end,
+                        entity_ids[i : i + _RECORDER_PROBE_BATCH],
+                        significant_changes_only=True,
+                        minimal_response=True,
+                        no_attributes=True,
+                    )
+                    for i in range(0, len(entity_ids), _RECORDER_PROBE_BATCH)
                 )
             except Exception as err:
                 _LOGGER.debug(

@@ -45,9 +45,10 @@ class _FakeHass:
         self.config_entries = _FakeConfigEntries()
 
 
-def _patch_recorder(monkeypatch) -> list[Any]:
+def _patch_recorder(monkeypatch, recorded: set[str] | None = None) -> list[Any]:
     """Fake recorder that behaves like current HA: None is an error,
-    and data exists back to _RETAINED_DAYS."""
+    and data exists back to _RETAINED_DAYS for the ``recorded``
+    entities (default: every entity)."""
     import homeassistant.components.recorder as recorder_mod
     import homeassistant.components.recorder.history as history_mod
 
@@ -58,9 +59,13 @@ def _patch_recorder(monkeypatch) -> list[Any]:
         if not entity_ids:
             raise ValueError("entity_ids must be provided")
         age = datetime.now(tz=UTC) - start
-        if age <= timedelta(days=_RETAINED_DAYS, hours=1):
-            return {entity_ids[0]: [{"state": "on"}]}
-        return {}
+        if age > timedelta(days=_RETAINED_DAYS, hours=1):
+            return {}
+        return {
+            eid: [{"state": "on"}]
+            for eid in entity_ids
+            if recorded is None or eid in recorded
+        }
 
     monkeypatch.setattr(recorder_mod, "get_instance", lambda _hass: _FakeRecorder())
     monkeypatch.setattr(history_mod, "get_significant_states", _fake_significant_states)
@@ -106,3 +111,35 @@ async def test_recorder_status_probe_passes_entity_ids(monkeypatch) -> None:
 
     assert calls and all(c == ["sensor.a"] for c in calls)
     assert conn.results[0]["oldest_record_age_days"] == _RETAINED_DAYS
+
+
+_MANY = [f"sensor.s{i:03d}" for i in range(450)]
+
+
+@pytest.mark.asyncio
+async def test_rollup_probe_batches_and_finds_data_in_a_later_batch(monkeypatch) -> None:
+    """Large installs: no query carries more than 200 IDs, and data held
+    only by an entity in the last batch still counts."""
+    calls = _patch_recorder(monkeypatch, recorded={"sensor.s440"})
+    oldest_ts = await _probe_recorder_oldest_ts(_FakeHass(_MANY))
+
+    assert max(len(c) for c in calls) <= 200
+    assert oldest_ts is not None
+    age_days = (datetime.now(tz=UTC).timestamp() - oldest_ts) / 86400
+    assert _RETAINED_DAYS <= age_days < _RETAINED_DAYS + 1
+
+
+@pytest.mark.asyncio
+async def test_recorder_status_probe_batches_and_stops_early(monkeypatch) -> None:
+    """Inside retention the first batch answers, so one query per depth;
+    only the first depth past retention walks every batch."""
+    calls = _patch_recorder(monkeypatch)
+    conn = _FakeConnection()
+    await ws_recorder_status.__wrapped__(
+        _FakeHass(_MANY), conn, {"id": 1, "type": "home_insights/recorder_status"}
+    )
+
+    assert conn.results[0]["oldest_record_age_days"] == _RETAINED_DAYS
+    assert max(len(c) for c in calls) <= 200
+    depths_with_data = 5  # 1, 3, 7, 14, 30 days
+    assert len(calls) == depths_with_data + 3  # + all 3 batches at 60 days
