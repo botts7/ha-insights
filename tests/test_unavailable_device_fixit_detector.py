@@ -511,5 +511,43 @@ async def test_recorder_floor_is_earliest_row_not_window_start(monkeypatch) -> N
     )
 
     assert since["sensor.purged"] == earliest
-    assert since["sensor.came_back"] == now - timedelta(days=4)
+    # it worked from day 4 to day 2: unavailable since day 2
+    assert since["sensor.came_back"] == now - timedelta(days=2)
     assert lower_bounds == {"sensor.purged"}
+
+
+@pytest.mark.asyncio
+async def test_recorder_counts_from_the_drop_not_the_last_reading(monkeypatch) -> None:
+    """A sensor held one reading for 12 days, then dropped out 2 days
+    ago (restarts since re-wrote "unavailable"). It's been unavailable
+    for 2 days, not 12."""
+    import asyncio
+
+    from custom_components.ha_insights.detectors.unavailable_device_fixit import (
+        _recorder_unavailable_since,
+    )
+
+    now = datetime.now(tz=UTC)
+    dropped = now - timedelta(days=2)
+    _patch_recorder(
+        monkeypatch,
+        {
+            "sensor.steady": [
+                _row("19.0", now - timedelta(days=12)),
+                _row("unavailable", dropped),
+                _row("unavailable", now - timedelta(hours=3)),
+            ],
+            # recorder hasn't written the drop yet: no answer, so the
+            # caller uses the live last_changed
+            "sensor.just_dropped": [_row("on", now - timedelta(days=6))],
+        },
+    )
+    hass = _FakeHass([])
+    hass.loop = asyncio.get_running_loop()
+
+    since, lower_bounds = await _recorder_unavailable_since(
+        hass, ["sensor.steady", "sensor.just_dropped"], lookback_days=14, now=now
+    )
+
+    assert since == {"sensor.steady": dropped}
+    assert lower_bounds == set()

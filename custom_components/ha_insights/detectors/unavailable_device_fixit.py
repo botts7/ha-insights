@@ -204,11 +204,11 @@ class UnavailableDeviceFixItDetector(Detector):
             if last_changed > cutoff:
                 suspect_eids.append(entity_id)
 
-        # Stage 2: for SUSPECT entities, query recorder for the most
-        # recent state that wasn't unavailable/unknown. That timestamp
-        # is the true "unavailable_since" — entity has been continuously
-        # unavailable ever since. Bulk query (one recorder call, not
-        # one per entity).
+        # Stage 2: for SUSPECT entities, query recorder for when the
+        # entity went unavailable after its last working state. That
+        # timestamp is the true "unavailable_since" — entity has been
+        # continuously unavailable ever since. Bulk query (one recorder
+        # call, not one per entity).
         recorder_unavailable_since: dict[str, datetime] = {}
         lower_bounds: set[str] = set()
         if suspect_eids:
@@ -459,9 +459,12 @@ async def _recorder_unavailable_since(
     lookback_days: int,
     now: datetime,
 ) -> tuple[dict[str, datetime], set[str]]:
-    """For each entity_id, return the timestamp of the MOST RECENT
-    non-unavailable state in recorder history. Entity has been
-    continuously unavailable since at least then.
+    """For each entity_id, return when it went unavailable: the first
+    unavailable/unknown row after its MOST RECENT working state in
+    recorder history. Entity has been continuously unavailable since.
+    Not the working state's own timestamp: a sensor that held one
+    reading for three weeks and then dropped out two days ago has
+    been unavailable for two days, not 23.
 
     Returns ``(since, lower_bounds)``. ``lower_bounds`` holds the
     entities whose timestamp is only the earliest history we have.
@@ -625,12 +628,15 @@ async def _recorder_unavailable_since(
             total_rows += len(rows)
             most_recent_non_unavail: datetime | None = None
             earliest_row: datetime | None = None
+            unavail_times: list[datetime] = []
             for row in rows:
                 row_state = _row_state_value(row)
                 ts = _row_state_timestamp(row)
                 if ts is not None and (earliest_row is None or ts < earliest_row):
                     earliest_row = ts
                 if row_state is None or row_state in _DIAGNOSTIC_STATES:
+                    if ts is not None and row_state is not None:
+                        unavail_times.append(ts)
                     continue
                 if ts is None:
                     continue
@@ -640,7 +646,14 @@ async def _recorder_unavailable_since(
                 ):
                     most_recent_non_unavail = ts
             if most_recent_non_unavail is not None:
-                out[eid] = most_recent_non_unavail
+                went_unavail = [
+                    ts for ts in unavail_times if ts > most_recent_non_unavail
+                ]
+                if went_unavail:
+                    out[eid] = min(went_unavail)
+                # else: the recorder's last row is a working state, so it
+                # hasn't recorded the drop yet → leave eid absent so the
+                # caller uses the live last_changed, which is the drop.
             elif rows:
                 # Recorder has rows but ALL were unavailable/unknown —
                 # entity has been dead for as far back as the recorder

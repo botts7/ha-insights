@@ -17,6 +17,12 @@ payload carries `duration_is_lower_bound: true`. The confidence tier
 is the floor's tier. An entity whose history was purged to under 48
 hours is no longer flagged from the recorder alone.
 
+When the recorder did see the entity working, the duration also ran
+from when its last working value *started*, not from when it dropped
+out: a sensor that held one reading for three weeks and then went
+unavailable two days ago said 23 days. It now counts from the first
+unavailable row after that last working state.
+
 ## [1.25.3] — 2026-12-14
 
 ### Fixed — Detail dialog missing Dismiss / Snooze / Retire and device controls
