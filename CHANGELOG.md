@@ -4,6 +4,18 @@ All notable changes to this project are documented in this file. Format follows 
 
 ## [Unreleased]
 
+### Fixed — State shift judged entities on days it had no data for
+
+The state shift detector built each entity's daily series over the full
+14 days, counting days before the entity's history began as days with
+no activity. Its warm-up check only looked at the buffer as a whole,
+and a part-covered first day (history starting mid-day) read as a quiet
+day followed by a jump, which could be reported as a shift. Each entity
+is now judged only over the whole days the buffer holds for it, and
+needs a week of them. The before/after averages in the title now count
+quiet days within that history as zero instead of leaving them out, so
+an entity active every other day no longer shows double its real rate.
+
 ## [1.25.3] — 2026-12-14
 
 ### Fixed — Detail dialog missing Dismiss / Snooze / Retire and device controls

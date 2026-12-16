@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 from unittest.mock import MagicMock
 
 import pytest
+from homeassistant.util import dt as dt_util
 
 from custom_components.ha_insights.detectors.base import DetectorContext
 from custom_components.ha_insights.detectors.state_shift import (
@@ -144,3 +145,58 @@ async def test_below_min_events_skipped() -> None:
     )  # only 5 events total
     detector = StateShiftDetector()
     assert await detector.scan(_ctx(buf)) == []
+
+
+# ---------- Series only over the days the buffer holds -----------------
+
+
+def _seed_day(
+    buf: StateEventBuffer, eid: str, days_ago: int, count: int, *, from_hour: int = 0
+) -> None:
+    """`count` events on the day `days_ago` days back, from `from_hour`."""
+    day_start = dt_util.start_of_local_day() - timedelta(days=days_ago)
+    step = (24 - from_hour) * 60 // max(count, 1)
+    for n in range(count):
+        buf.add(_ev(day_start + timedelta(hours=from_hour, minutes=n * step), eid))
+
+
+@pytest.mark.asyncio
+async def test_part_covered_first_day_is_not_a_shift() -> None:
+    """History that starts part-way through a day makes that day look
+    quiet next to the full days after it. Steady 50/day is not a shift."""
+    buf = StateEventBuffer(max_age=timedelta(days=30))
+    _seed_day(buf, "binary_sensor.porch_motion", 8, 15, from_hour=6)
+    for d in range(7, 0, -1):
+        _seed_day(buf, "binary_sensor.porch_motion", d, 50)
+    assert await StateShiftDetector().scan(_ctx(buf)) == []
+
+
+@pytest.mark.asyncio
+async def test_entity_needs_its_own_week_of_history() -> None:
+    """An entity recorded for only 4 whole days isn't judged yet, even
+    though another entity's longer history opens the buffer-wide gate."""
+    buf = StateEventBuffer(max_age=timedelta(days=30))
+    for d in range(14, 0, -1):
+        _seed_day(buf, "light.anchor", d, 2)
+    for d in (5, 4, 3):
+        _seed_day(buf, "light.new_lamp", d, 10)
+    for d in (2, 1):
+        _seed_day(buf, "light.new_lamp", d, 100)
+    insights = await StateShiftDetector().scan(_ctx(buf))
+    assert not any("light.new_lamp" in i.title for i in insights)
+
+
+@pytest.mark.asyncio
+async def test_shift_means_count_quiet_days() -> None:
+    """A full-history entity active every other day at 20 averages
+    ~10/day before the shift, not 20 (quiet days count as zero)."""
+    buf = StateEventBuffer(max_age=timedelta(days=30))
+    for d in range(14, 6, -1):
+        if d % 2 == 0:
+            _seed_day(buf, "light.lamp", d, 20)
+    for d in range(6, 0, -1):
+        _seed_day(buf, "light.lamp", d, 120)
+    insights = await StateShiftDetector().scan(_ctx(buf))
+    assert len(insights) == 1
+    pre = insights[0].payload["_state_shift"]["pre_shift_mean_per_day"]
+    assert pre == pytest.approx(10.0, abs=0.01)
