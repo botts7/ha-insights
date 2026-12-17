@@ -35,6 +35,8 @@ async def test_failed_slow_or_cancelled_backfill_never_raises() -> None:
     failed = asyncio.create_task(_boom())
     await asyncio.sleep(0)
     assert await wait_for_backfill({"backfill_task": failed}) is False  # already done
+    # Read the exception so HA's test plugin doesn't flag it as unretrieved.
+    assert isinstance(failed.exception(), RuntimeError)
 
     slow = asyncio.create_task(asyncio.sleep(10))
     assert await wait_for_backfill({"backfill_task": slow}, max_wait_sec=0.01) is True
