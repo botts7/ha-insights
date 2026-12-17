@@ -80,13 +80,17 @@ def _seed_weekday_routine(
     # fingerprint of automation/device schedules and would be
     # (correctly) suppressed.
     #
-    # Pattern sums to 0 over each 5-day window so the AVERAGE second is
-    # exactly 0 — preserves existing "06:47" substring assertions
-    # regardless of which weekdays are sampled. Stddev ~21s clears 15s.
-    second_jitter = [30, -30, 15, -15, 0]
+    # Indexed by SEEDED weekday, not by day offset. The detector drops
+    # seconds (minute_of_day), so a negative jitter lands in 06:46 and
+    # the rest in 06:47. One day in four is negative, so 06:47 always
+    # wins the average and the minute stddev (~0.46 min) clears the
+    # 0.25-min gate. Indexing by offset (v1.12.12) let the skipped
+    # weekend days change the mix: on some dates half the seeded days
+    # were 06:46 and the title said ~06:46.
+    second_jitter = [30, -30, 15, 0]
     added = 0
     for offset in range(days):
-        sec = second_jitter[offset % len(second_jitter)]
+        sec = second_jitter[added % len(second_jitter)]
         local_when = (end - timedelta(days=offset)).replace(
             hour=hour, minute=minute, second=0, microsecond=0
         ) + timedelta(seconds=sec)
