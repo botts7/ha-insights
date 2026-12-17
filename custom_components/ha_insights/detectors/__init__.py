@@ -1446,7 +1446,14 @@ async def _load_existing_automations(hass: HomeAssistant) -> list[dict]:
     # and `action: light.turn_on`; detectors read the older names. One
     # normalised copy per automation, with the as-saved config kept
     # under ORIGINAL_KEY for code that writes back (audit fixes).
-    return [normalize_automation(raw) for raw in automations]
+    normalized: list[dict] = []
+    for raw in automations:
+        try:
+            normalized.append(normalize_automation(raw))
+        except Exception:  # pragma: no cover — one odd config mustn't sink the scan
+            _LOGGER.debug("could not normalise automation %r", raw.get("alias"), exc_info=True)
+            normalized.append(raw)
+    return normalized
 
 
 __all__ = [

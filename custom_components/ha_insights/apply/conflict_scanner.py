@@ -48,7 +48,15 @@ def find_conflicts(
     if insight.payload_format != "automation":
         return []
 
-    candidate = insight.payload
+    from ..lib.automation_keys import normalize_automation
+
+    # Our own payloads can be in either style too (audit fixes keep the
+    # user's `triggers:` / `actions:`, #131).
+    candidate = (
+        normalize_automation(insight.payload)
+        if isinstance(insight.payload, dict)
+        else insight.payload
+    )
     conflicts: list[str] = []
     for existing in existing_automations:
         if _automations_overlap(

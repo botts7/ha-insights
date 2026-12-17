@@ -22,7 +22,6 @@ helpers below it read either style directly.
 """
 from __future__ import annotations
 
-import copy
 from typing import Any
 
 # Where normalize_automation keeps the as-saved config. Underscore keys
@@ -85,16 +84,23 @@ def step_service(step: Any) -> str | None:
     return value if isinstance(value, str) else None
 
 
+def is_disabled(step: Any) -> bool:
+    """A step or trigger the user switched off (``enabled: false``)."""
+    return isinstance(step, dict) and step.get("enabled") is False
+
+
 def flatten_actions(actions: Any, depth: int = 0) -> list[dict[str, Any]]:
-    """Every action dict in ``actions``, including ones nested in
+    """Every enabled action dict in ``actions``, including ones nested in
     ``choose`` / ``default`` / ``if-then-else`` / ``sequence`` /
     ``parallel`` / ``repeat`` blocks. Conditions and
-    ``wait_for_trigger`` are not actions and aren't walked."""
+    ``wait_for_trigger`` are not actions and aren't walked. A disabled
+    step (``enabled: false``) is skipped with everything nested in it.
+    """
     if depth > _MAX_DEPTH:
         return []
     out: list[dict[str, Any]] = []
     for step in _as_list(actions):
-        if not isinstance(step, dict):
+        if not isinstance(step, dict) or is_disabled(step):
             continue
         out.append(step)
         for key in _NESTED_ACTION_KEYS:
@@ -109,46 +115,79 @@ def flatten_actions(actions: Any, depth: int = 0) -> list[dict[str, Any]]:
     return out
 
 
-def _normalize_triggers(triggers: Any, depth: int = 0) -> list[Any]:
+# Normalisation builds new containers along the way and never mutates
+# its input. Leaves (targets, data, conditions) are shared, not copied:
+# no deepcopy, so it is cheap and can't choke on objects HA left in
+# raw_config.
+
+
+def _normalize_trigger(trig: Any) -> Any:
+    if (
+        isinstance(trig, dict)
+        and "platform" not in trig
+        and isinstance(trig.get("trigger"), str)
+    ):
+        new = dict(trig)
+        new["platform"] = new.pop("trigger")
+        return new
+    return trig
+
+
+def _normalize_triggers(triggers: Any, depth: int = 0) -> Any:
+    """Same shape back (list stays list, single dict stays dict)."""
+    if depth > _MAX_DEPTH or not isinstance(triggers, list):
+        return _normalize_trigger(triggers)
     out: list[Any] = []
-    if depth > _MAX_DEPTH:
-        return out
-    for trig in _as_list(triggers):
-        if not isinstance(trig, dict):
-            out.append(trig)
-            continue
+    for trig in triggers:
         # 2024.10 also allows grouping: `- triggers: [...]` inside a
         # trigger list. Flatten it.
-        if "triggers" in trig and "platform" not in trig and "trigger" not in trig:
-            out.extend(_normalize_triggers(trig["triggers"], depth + 1))
+        if (
+            isinstance(trig, dict)
+            and "triggers" in trig
+            and "platform" not in trig
+            and "trigger" not in trig
+        ):
+            out.extend(_as_list(_normalize_triggers(trig["triggers"], depth + 1)))
             continue
-        if "platform" not in trig and isinstance(trig.get("trigger"), str):
-            trig["platform"] = trig.pop("trigger")
-        out.append(trig)
+        out.append(_normalize_trigger(trig))
     return out
 
 
-def _normalize_steps(actions: Any, depth: int = 0) -> None:
-    """Rename ``action: domain.service`` to ``service:`` in place, in
-    every step at any depth, and normalise ``wait_for_trigger``."""
+def _normalize_step(step: Any, depth: int) -> Any:
+    if not isinstance(step, dict):
+        return step
+    new = dict(step)
+    if "service" not in new and isinstance(new.get("action"), str):
+        new["service"] = new.pop("action")
+    if "wait_for_trigger" in new:
+        new["wait_for_trigger"] = _normalize_triggers(new["wait_for_trigger"])
+    for key in _NESTED_ACTION_KEYS:
+        if key in new:
+            new[key] = _normalize_steps(new[key], depth + 1)
+    choose = new.get("choose")
+    if choose is not None:
+        def _option(option: Any) -> Any:
+            if isinstance(option, dict) and "sequence" in option:
+                option = {**option, "sequence": _normalize_steps(option["sequence"], depth + 1)}
+            return option
+
+        new["choose"] = (
+            [_option(o) for o in choose] if isinstance(choose, list) else _option(choose)
+        )
+    repeat = new.get("repeat")
+    if isinstance(repeat, dict) and "sequence" in repeat:
+        new["repeat"] = {**repeat, "sequence": _normalize_steps(repeat["sequence"], depth + 1)}
+    return new
+
+
+def _normalize_steps(actions: Any, depth: int = 0) -> Any:
+    """``action: domain.service`` to ``service:`` at any depth, and
+    ``wait_for_trigger`` normalised. Same shape back."""
     if depth > _MAX_DEPTH:
-        return
-    for step in _as_list(actions):
-        if not isinstance(step, dict):
-            continue
-        if "service" not in step and isinstance(step.get("action"), str):
-            step["service"] = step.pop("action")
-        if "wait_for_trigger" in step:
-            step["wait_for_trigger"] = _normalize_triggers(step["wait_for_trigger"])
-        for key in _NESTED_ACTION_KEYS:
-            if key in step:
-                _normalize_steps(step[key], depth + 1)
-        for option in _as_list(step.get("choose")):
-            if isinstance(option, dict):
-                _normalize_steps(option.get("sequence"), depth + 1)
-        repeat = step.get("repeat")
-        if isinstance(repeat, dict):
-            _normalize_steps(repeat.get("sequence"), depth + 1)
+        return actions
+    if isinstance(actions, list):
+        return [_normalize_step(step, depth) for step in actions]
+    return _normalize_step(actions, depth)
 
 
 def normalize_automation(raw: dict[str, Any]) -> dict[str, Any]:
@@ -157,13 +196,13 @@ def normalize_automation(raw: dict[str, Any]) -> dict[str, Any]:
     Never mutates ``raw``. An automation already in the old style comes
     back equal to itself (plus ORIGINAL_KEY).
     """
-    out = copy.deepcopy({k: v for k, v in raw.items() if k != ORIGINAL_KEY})
+    out = {k: v for k, v in raw.items() if k != ORIGINAL_KEY}
     for new, old in _TOP_LEVEL_RENAMES:
         if new in out and old not in out:
             out[old] = out.pop(new)
     if "trigger" in out:
         out["trigger"] = _normalize_triggers(out["trigger"])
     if "action" in out:
-        _normalize_steps(out["action"])
+        out["action"] = _normalize_steps(out["action"])
     out[ORIGINAL_KEY] = original_config(raw)
     return out

@@ -584,7 +584,9 @@ async def ws_list(
             try:
                 from ..apply.conflict_scanner import _extract_target_entities
 
-                out |= _extract_target_entities(ins.payload.get("action"))
+                out |= _extract_target_entities(
+                    ins.payload.get("action", ins.payload.get("actions"))
+                )
             except Exception:
                 pass
         return out

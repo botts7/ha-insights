@@ -17,8 +17,9 @@ style, and targets inside `choose` / `if` / `sequence` / `parallel` /
 `repeat` blocks and `data: entity_id` count too. Audit fixes write back in
 the style the automation was saved in. Redundant targets are now judged
 per action step, so a group in one branch and its member in another (or
-a group turned off and a member turned on) is no longer flagged. Thanks
-to @erasmus83 for the detailed report (#131).
+a group turned off and a member turned on) is no longer flagged. Steps
+switched off with `enabled: false` no longer count as acting on their
+targets. Thanks to @erasmus83 for the detailed report (#131).
 
 ## [1.25.4] — 2026-12-17
 

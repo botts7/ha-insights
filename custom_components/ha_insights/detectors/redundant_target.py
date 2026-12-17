@@ -58,6 +58,7 @@ class RedundantTargetDetector(Detector):
             return []
 
         from ..apply.conflict_scanner import _targets_per_step
+        from ..audit.packet import redundant_by_container
 
         # Prefer the central hierarchy's strict parent→members map.
         # Fall back to the legacy container_to_members during migration.
@@ -71,23 +72,16 @@ class RedundantTargetDetector(Detector):
         insights: list[Insight] = []
 
         for auto in ctx.existing_automations:
-            # Find redundant pairs within one action step: a container
-            # that step targets along with one or more of its members.
-            # Per step (#131): different branches or steps aren't
-            # redundant with each other.
-            redundancies: list[tuple[str, list[str]]] = []
-            seen: set[str] = set()
-            for targets in _targets_per_step(auto.get("action")):
-                if len(targets) < 2:
-                    continue
-                for candidate in sorted(targets):
-                    members = container_map.get(candidate, frozenset())
-                    if not members or candidate in seen:
-                        continue
-                    overlapping_members = sorted(targets & members)
-                    if overlapping_members:
-                        seen.add(candidate)
-                        redundancies.append((candidate, overlapping_members))
+            # Redundant pairs within one action step: a container that
+            # step targets along with one or more of its members, merged
+            # over steps. Per step (#131): different branches or steps
+            # aren't redundant with each other.
+            redundancies: list[tuple[str, list[str]]] = [
+                (container, sorted(members))
+                for container, members in redundant_by_container(
+                    _targets_per_step(auto.get("action")), container_map
+                ).items()
+            ]
 
             if not redundancies:
                 continue

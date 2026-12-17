@@ -214,7 +214,9 @@ def build_audit_packet(
     if buffer is not None and target_entities:
         observations.extend(
             _observe_long_on_duration(
-                target_entities=target_entities,
+                # Top-level steps only, like the turn_on / auto-off it
+                # pairs them with (nested branches may not run).
+                target_entities=_top_level_targets(automation.get("action")),
                 automation=automation,
                 buffer=buffer,
                 now=now,
@@ -459,7 +461,7 @@ def _observe_trigger_time_drift(
     """If the automation has a `platform: time` trigger and the
     target entity's first daily transition consistently happens >=
     5 min off the trigger time, flag the drift."""
-    from ..apply.conflict_scanner import _as_list, _extract_target_entities
+    from ..apply.conflict_scanner import _as_list
 
     trigger_times: list[str] = []
     for trig in _as_list(automation.get("trigger")):
@@ -490,7 +492,8 @@ def _observe_trigger_time_drift(
     if target_state is None:
         return []
 
-    targets = _extract_target_entities(automation.get("action"))
+    # Top-level steps only, matching the turn_on / turn_off read above.
+    targets = _top_level_targets(automation.get("action"))
     if not targets:
         return []
 
@@ -665,6 +668,33 @@ def _observe_silent_entities(
     return out
 
 
+def _top_level_targets(actions: Any) -> set[str]:
+    """Targets of the top-level action steps only."""
+    from ..apply.conflict_scanner import _as_list, _step_targets
+
+    out: set[str] = set()
+    for step in _as_list(actions):
+        if isinstance(step, dict) and step.get("enabled") is not False:
+            out |= _step_targets(step)
+    return out
+
+
+def redundant_by_container(
+    targets_per_step: list[set[str]],
+    container_map: dict[str, frozenset[str]],
+) -> dict[str, set[str]]:
+    """container -> members it shares an action step with, merged over
+    all steps. Sorted by container for stable output."""
+    found: dict[str, set[str]] = {}
+    for step_targets in targets_per_step:
+        for candidate in step_targets:
+            members = container_map.get(candidate, frozenset())
+            overlap = step_targets & members
+            if overlap:
+                found.setdefault(candidate, set()).update(overlap)
+    return dict(sorted(found.items()))
+
+
 def _observe_redundant_targets(
     *,
     targets_per_step: list[set[str]],
@@ -682,28 +712,10 @@ def _observe_redundant_targets(
     if not container_map:
         return []
     out: list[Observation] = []
-    seen: set[str] = set()
-    for step_targets in targets_per_step:
-        out.extend(
-            _redundant_in_step(step_targets, container_map, seen)
-        )
-    return out
-
-
-def _redundant_in_step(
-    target_entities: set[str],
-    container_map: dict[str, frozenset[str]],
-    seen: set[str],
-) -> list[Observation]:
-    out: list[Observation] = []
-    for candidate in sorted(target_entities):
-        members = container_map.get(candidate, frozenset())
-        if not members:
-            continue
-        overlapping = sorted(target_entities & members)
-        if not overlapping or candidate in seen:
-            continue
-        seen.add(candidate)
+    for candidate, members in redundant_by_container(
+        targets_per_step, container_map
+    ).items():
+        overlapping = sorted(members)
         if len(overlapping) == 1:
             text = (
                 f"Action targets both {candidate} and its member "
