@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file. Format follows 
 
 ## [Unreleased]
 
+## [1.25.4] — 2026-12-17
+
 ### Fixed — Never-used AI agents flagged as unavailable devices
 
 Conversation agents, speech-to-text, text-to-speech, AI task, notify and
@@ -12,7 +14,7 @@ they sit at `unknown` until first use, as buttons and events do. The
 unavailable-device detector flagged them as "unavailable for N days";
 e.g. an OpenAI integration's agents that hadn't been used yet. `unknown`
 is now normal for `ai_task`, `conversation`, `notify`, `stt`, `tts` and
-`wake_word`. `unavailable` is still flagged.
+`wake_word`. `unavailable` is still flagged. Thanks to @erasmus83 (#124).
 
 ### Fixed — Unavailable devices dead for months all said "14 days"
 
@@ -34,9 +36,8 @@ unavailable two days ago said 23 days. It now counts from the first
 unavailable row after that last working state.
 
 The panel's detail dialog says "Unavailable for at least N days" for
-these too (re-bundled `static/panel.js` from ha-insights-card, see the
-linked card PR), and floors days like the title, so it no longer says
-11 days under a 10-day title.
+these too (bundles card v1.10.25), and floors days like the title, so it no longer says
+11 days under a 10-day title. Thanks to @erasmus83 (#125).
 
 ### Fixed — Frequency anomaly baselines for recently recorded entities
 
@@ -50,7 +51,7 @@ needs a week of its own history before it can be flagged. The warm-up
 check used to look only at the buffer as a whole. When the baseline
 rests on less than the full window, the card title now says so (for
 example "~10.0/day baseline over 8 days"). Entities with the full
-13 days behave as before, with the same title.
+13 days behave as before, with the same title. Thanks to @erasmus83 (#126).
 
 ### Fixed — State shift counted attribute-only updates as activity
 
@@ -59,7 +60,7 @@ updates where only an attribute changed. Live capture keeps those, but
 the recorder backfill doesn't, so for an entity with frequent attribute
 updates (a media player, a climate entity) the day live capture took
 over from the recorder history looked like a jump in activity. State
-shift now counts real state changes only, as seasonality already does.
+shift now counts real state changes only, as seasonality already does. Thanks to @erasmus83 (#127).
 
 ### Fixed — State shift judged entities on days it had no data for
 
@@ -71,7 +72,7 @@ day followed by a jump, which could be reported as a shift. Each entity
 is now judged only over the whole days the buffer holds for it, and
 needs a week of them. The before/after averages in the title now count
 quiet days within that history as zero instead of leaving them out, so
-an entity active every other day no longer shows double its real rate.
+an entity active every other day no longer shows double its real rate. Thanks to @erasmus83 (#128).
 
 ### Fixed — "entity_ids must be provided" error from the recorder-depth probes
 
@@ -81,7 +82,7 @@ They passed `entity_ids=None` to `get_significant_states`, which current
 HA rejects with `ValueError: entity_ids must be provided`. HA's recorder
 logged that at ERROR with a traceback each time, and both probes then
 reported the recorder's depth as unknown. They now pass the current
-entity IDs.
+entity IDs. Thanks to @erasmus83 (#129).
 
 ### Fixed — "Already automated" check missed automations saved by the UI editor
 
@@ -94,7 +95,7 @@ nothing. It also ignored actions nested in `choose` / `if` / `sequence` /
 `parallel` / `repeat` blocks and `data: entity_id` service calls. Result:
 suggestions like "auto-off after 120 min" for a helper an automation
 already turns off. Entities named only in conditions or `wait_for_trigger`
-still don't count.
+still don't count. Thanks to @erasmus83 (#130).
 
 ## [1.25.3] — 2026-12-14
 
