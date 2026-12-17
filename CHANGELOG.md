@@ -13,6 +13,29 @@ unavailable-device detector flagged them as "unavailable for N days";
 e.g. an OpenAI integration's agents that hadn't been used yet. `unknown`
 is now normal for `ai_task`, `conversation`, `notify`, `stt`, `tts` and
 `wake_word`. `unavailable` is still flagged.
+### Fixed — Unavailable devices dead for months all said "14 days"
+
+After a restart the unavailable-device detector looks up when each
+entity last worked in the recorder, which only goes back 14 days. An
+entity that was unavailable in every row it found was reported as
+unavailable for exactly the window (14 days, 0.88) however long it had
+really been dead, and even when the recorder only held a day of its
+history. The card now says "unavailable for at least N days", where N
+comes from the earliest row the recorder has for that entity, and the
+payload carries `duration_is_lower_bound: true`. The confidence tier
+is the floor's tier. An entity whose history was purged to under 48
+hours is no longer flagged from the recorder alone.
+
+When the recorder did see the entity working, the duration also ran
+from when its last working value *started*, not from when it dropped
+out: a sensor that held one reading for three weeks and then went
+unavailable two days ago said 23 days. It now counts from the first
+unavailable row after that last working state.
+
+The panel's detail dialog says "Unavailable for at least N days" for
+these too (re-bundled `static/panel.js` from ha-insights-card, see the
+linked card PR), and floors days like the title, so it no longer says
+11 days under a 10-day title.
 
 ## [1.25.3] — 2026-12-14
 
