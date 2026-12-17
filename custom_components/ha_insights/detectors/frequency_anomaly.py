@@ -30,12 +30,13 @@ from .base import Detector, DetectorContext, Maturity, register_detector
 
 _LOGGER = logging.getLogger(__name__)
 
-# v1.8.1: per-candidate tuple shape. Six fields: ratio, entity_id,
+# v1.8.1: per-candidate tuple shape. Seven fields: ratio, entity_id,
 # today_count, baseline_per_day (post-changepoint when applicable),
-# baseline_truncated_from (date of detected shift, or None), and
-# shift_magnitude (0.0 when no shift). Kept as a tuple for cheap
-# sort by ratio at the cap step.
-_Candidate = tuple[float, str, int, float, "date | None", float]
+# baseline_truncated_from (date of detected shift, or None),
+# shift_magnitude (0.0 when no shift), and baseline_days_covered (days
+# of history behind the baseline, or None for the full window). Kept as
+# a tuple for cheap sort by ratio at the cap step.
+_Candidate = tuple[float, str, int, float, "date | None", float, "float | None"]
 
 
 def _build_count_series(
@@ -61,6 +62,27 @@ def _build_count_series(
     if sum(values) == 0:
         return None
     return timestamps, values
+
+
+def _coverage_days(
+    first_seen: datetime,
+    baseline_start: datetime,
+    today_start: datetime,
+    baseline_days: int,
+) -> float:
+    """How many baseline days the buffer actually holds for one entity.
+
+    Measured from the entity's first event in the window to the start
+    of today. An entity seen on the window's first day counts as fully
+    covered, so a quiet entity whose first event that day came late
+    isn't treated as part-covered. The buffer can't tell "silent" from
+    "not recorded", so an entity first seen later is assumed to have
+    no data before that; this errs toward a higher baseline, not a
+    false spike.
+    """
+    if first_seen < baseline_start + timedelta(days=1):
+        return float(baseline_days)
+    return max(0.0, (today_start - first_seen).total_seconds() / 86400.0)
 
 
 def _detect_recent_changepoint(
@@ -214,6 +236,12 @@ class FrequencyAnomalyDetector(Detector):
         baseline_daily_counts: dict[str, dict[date, int]] = defaultdict(
             lambda: defaultdict(int)
         )
+        # Each entity's first counted event in the baseline window, so
+        # the baseline is averaged over the days the buffer holds for it
+        # rather than all 13 (missing days aren't zero-activity days).
+        # Taken after the availability filter, like the counts it
+        # divides: old `unavailable` flips must not stretch coverage.
+        baseline_first_seen: dict[str, datetime] = {}
 
         for ev in events:
             # v1.5.16 (extracted to lib/event_filters.py): skip
@@ -227,6 +255,9 @@ class FrequencyAnomalyDetector(Detector):
                 today_counts[ev.entity_id] += 1
             else:
                 baseline_counts[ev.entity_id] += 1
+                seen = baseline_first_seen.get(ev.entity_id)
+                if seen is None or ev.timestamp < seen:
+                    baseline_first_seen[ev.entity_id] = ev.timestamp
                 if getattr(ev, "source", "live") == "recorder":
                     baseline_recorder_count[ev.entity_id] += 1
                 else:
@@ -257,6 +288,19 @@ class FrequencyAnomalyDetector(Detector):
             baseline_count = baseline_counts.get(entity_id, 0)
             if baseline_count < self.MIN_BASELINE_EVENTS:
                 continue
+            # The buffer-wide warm-up gate above passes as soon as any
+            # entity has a week of history. An entity that only started
+            # being recorded recently (new device, newly included in
+            # the recorder or Scribe) needs its own week before its
+            # baseline means anything.
+            first_seen = baseline_first_seen.get(entity_id)
+            if first_seen is None:
+                continue
+            coverage_days = _coverage_days(
+                first_seen, baseline_start, today_start_utc, baseline_days
+            )
+            if coverage_days < self.MIN_DATA_DAYS_FOR_EMIT:
+                continue
             # v1.5 (Gotcha 8): adjust the baseline upward when it
             # was filled primarily from recorder (which significance-
             # filters numeric / similar-state events). today_count
@@ -274,7 +318,7 @@ class FrequencyAnomalyDetector(Detector):
             total_baseline = max(1, rec_count + live_count)
             recorder_share = rec_count / total_baseline
             adjusted_baseline = baseline_count * (1.0 + 0.25 * recorder_share)
-            baseline_per_day = adjusted_baseline / baseline_days
+            baseline_per_day = adjusted_baseline / coverage_days
             if baseline_per_day <= 0:
                 continue
             # v1.8.1: changepoint-aware baseline. If the entity's daily
@@ -293,10 +337,12 @@ class FrequencyAnomalyDetector(Detector):
             baseline_truncated_from: date | None = None
             shift_magnitude: float = 0.0
             cp_baseline_per_day = baseline_per_day
+            # Whole covered days only: a part-covered first day would
+            # read as a low-activity day and fake an upward shift.
             cp_series = _build_count_series(
                 baseline_daily_counts.get(entity_id, {}),
                 today_start_local.date(),
-                baseline_days,
+                min(baseline_days, int(coverage_days)),
             )
             if cp_series is not None:
                 cp_timestamps, cp_values = cp_series
@@ -333,6 +379,7 @@ class FrequencyAnomalyDetector(Detector):
                 cp_baseline_per_day,
                 baseline_truncated_from,
                 shift_magnitude,
+                coverage_days if coverage_days < baseline_days else None,
             ))
 
         # v1.4: group fan-out filter. When a group entity (e.g.
@@ -411,6 +458,7 @@ class FrequencyAnomalyDetector(Detector):
             baseline_per_day,
             baseline_truncated_from,
             shift_magnitude,
+            baseline_days_covered,
         ) in all_candidates:
             insights.append(
                 self._build_insight(
@@ -418,6 +466,7 @@ class FrequencyAnomalyDetector(Detector):
                     today_count=today_count,
                     baseline_truncated_from=baseline_truncated_from,
                     shift_magnitude=shift_magnitude,
+                    baseline_days_covered=baseline_days_covered,
                     baseline_per_day=baseline_per_day,
                     ratio=ratio,
                     today_date=today_start_local.date().isoformat(),
@@ -435,6 +484,7 @@ class FrequencyAnomalyDetector(Detector):
         today_date: str,
         baseline_truncated_from: date | None = None,
         shift_magnitude: float = 0.0,
+        baseline_days_covered: float | None = None,
     ) -> Insight:
         # Confidence ramps from 0.6 at 3x to 1.0 at 10x and beyond. Anything
         # below 3x has already been filtered out above; we just clamp.
@@ -456,9 +506,17 @@ class FrequencyAnomalyDetector(Detector):
                 "Stuck loop relative to the new pattern?"
             )
         else:
+            # Say how much history the baseline rests on when it's less
+            # than the full window, so a short-history baseline is
+            # visible on the card rather than looking like 13 days.
+            over = (
+                f" over {round(baseline_days_covered, 1):g} days"
+                if baseline_days_covered is not None
+                else ""
+            )
             title = (
                 f"{entity_id} fired {today_count} times today "
-                f"(~{baseline_per_day:.1f}/day baseline, {ratio:.1f}x). "
+                f"(~{baseline_per_day:.1f}/day baseline{over}, {ratio:.1f}x). "
                 "Stuck loop, manual override, or genuine event burst?"
             )
 

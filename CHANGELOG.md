@@ -36,6 +36,19 @@ The panel's detail dialog says "Unavailable for at least N days" for
 these too (re-bundled `static/panel.js` from ha-insights-card, see the
 linked card PR), and floors days like the title, so it no longer says
 11 days under a 10-day title.
+### Fixed — Frequency anomaly baselines for recently recorded entities
+
+The frequency anomaly detector divided every entity's baseline by 13
+days, even when the buffer held only a day or two of history for it
+(a new device, or one newly added to the recorder or Scribe). Days with
+no data counted as days with no activity, so an ordinary day showed as
+a 10–25x spike at 100% confidence. The baseline is now averaged over
+the days the buffer actually covers for that entity, and an entity
+needs a week of its own history before it can be flagged. The warm-up
+check used to look only at the buffer as a whole. When the baseline
+rests on less than the full window, the card title now says so (for
+example "~10.0/day baseline over 8 days"). Entities with the full
+13 days behave as before, with the same title.
 
 ## [1.25.3] — 2026-12-14
 
