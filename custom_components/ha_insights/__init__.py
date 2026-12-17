@@ -385,6 +385,20 @@ async def _setup_entry_body(
         "_options_snapshot": dict(entry.options),
     }
 
+    # Schedule backfill as a background task so it doesn't block setup.
+    # Skipped entirely if lookback_days == 0. We capture the task so
+    # async_unload_entry can cancel it cleanly — otherwise a reload
+    # mid-backfill would leak a coroutine that writes to a popped buffer.
+    # Started before the services and WS commands are registered, so a
+    # Scan clicked during setup always finds the task and waits for it
+    # (lib/backfill_gate.py).
+    if lookback_days > 0:
+        backfill_task = hass.async_create_background_task(
+            _run_initial_backfill(hass, entry.entry_id, buffer_, lookback_days),
+            name=f"{DOMAIN}_initial_backfill_{entry.entry_id}",
+        )
+        hass.data[DOMAIN][entry.entry_id]["backfill_task"] = backfill_task
+
     if not hass.data[DOMAIN].get(_WS_REGISTERED_FLAG):
         ws_api.async_register(hass)
         hass.data[DOMAIN][_WS_REGISTERED_FLAG] = True
@@ -430,17 +444,6 @@ async def _setup_entry_body(
         hass.data[DOMAIN][_USER_DETECTORS_LOADED_FLAG] = True
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-
-    # Schedule backfill as a background task so it doesn't block setup.
-    # Skipped entirely if lookback_days == 0. We capture the task so
-    # async_unload_entry can cancel it cleanly — otherwise a reload
-    # mid-backfill would leak a coroutine that writes to a popped buffer.
-    if lookback_days > 0:
-        backfill_task = hass.async_create_background_task(
-            _run_initial_backfill(hass, entry.entry_id, buffer_, lookback_days),
-            name=f"{DOMAIN}_initial_backfill_{entry.entry_id}",
-        )
-        hass.data[DOMAIN][entry.entry_id]["backfill_task"] = backfill_task
 
     # Phase D: periodic scan scheduler. Only registered when the user has
     # configured a non-zero CONF_SCAN_INTERVAL_HOURS, AND only fires after
