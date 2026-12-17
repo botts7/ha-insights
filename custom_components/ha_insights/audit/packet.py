@@ -164,7 +164,12 @@ def build_audit_packet(
     Empty observations list means we have nothing to say about this
     automation — the detector should skip emitting an insight for it.
     """
-    from ..apply.conflict_scanner import _as_list, _extract_target_entities
+    from ..apply.conflict_scanner import (
+        _as_list,
+        _extract_target_entities,
+        _targets_per_step,
+    )
+    from ..lib.automation_keys import original_config
 
     if now is None:
         now = datetime.now(tz=UTC)
@@ -197,7 +202,7 @@ def build_audit_packet(
         return AuditPacket(
             automation_id=automation_id,
             automation_alias=automation_alias,
-            automation_yaml=automation,
+            automation_yaml=original_config(automation),
             observations=[],
             target_entities=frozenset(target_entities),
             trigger_entities=frozenset(trigger_entities),
@@ -234,7 +239,7 @@ def build_audit_packet(
     if hierarchy is not None and len(target_entities) >= 2:
         observations.extend(
             _observe_redundant_targets(
-                target_entities=target_entities,
+                targets_per_step=_targets_per_step(automation.get("action")),
                 hierarchy=hierarchy,
             )
         )
@@ -335,7 +340,7 @@ def build_audit_packet(
     return AuditPacket(
         automation_id=automation_id,
         automation_alias=automation_alias,
-        automation_yaml=automation,
+        automation_yaml=original_config(automation),
         observations=observations,
         related_insight_ids=related_ids,
         target_entities=frozenset(target_entities),
@@ -662,24 +667,43 @@ def _observe_silent_entities(
 
 def _observe_redundant_targets(
     *,
-    target_entities: set[str],
+    targets_per_step: list[set[str]],
     hierarchy: EntityHierarchy,
 ) -> list[Observation]:
-    """Automation targets both a group/scene/script AND one of its
+    """One action step targets both a group/scene/script AND one of its
     members. Mirrors RedundantTargetDetector's logic but folded into
     the audit packet so a single audit insight covers it instead of
-    spawning a second redundant_target row."""
+    spawning a second redundant_target row.
+
+    Judged per step (#131): a group in one branch of a ``choose`` and
+    its member in another isn't redundant, and neither is turning a
+    group off in one step and a member on in the next."""
     container_map = hierarchy.members_of
     if not container_map:
         return []
+    out: list[Observation] = []
+    seen: set[str] = set()
+    for step_targets in targets_per_step:
+        out.extend(
+            _redundant_in_step(step_targets, container_map, seen)
+        )
+    return out
+
+
+def _redundant_in_step(
+    target_entities: set[str],
+    container_map: dict[str, frozenset[str]],
+    seen: set[str],
+) -> list[Observation]:
     out: list[Observation] = []
     for candidate in sorted(target_entities):
         members = container_map.get(candidate, frozenset())
         if not members:
             continue
         overlapping = sorted(target_entities & members)
-        if not overlapping:
+        if not overlapping or candidate in seen:
             continue
+        seen.add(candidate)
         if len(overlapping) == 1:
             text = (
                 f"Action targets both {candidate} and its member "

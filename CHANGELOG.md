@@ -4,6 +4,22 @@ All notable changes to this project are documented in this file. Format follows 
 
 ## [Unreleased]
 
+### Fixed — Automations saved by the UI editor were invisible to most checks
+
+Since HA 2024.10 the automation editor saves `triggers:` / `conditions:` /
+`actions:`, `trigger: time` inside triggers and `action: light.turn_on`
+inside steps (the last since 2024.8). Most of HA Insights only read the
+older names, so for UI-saved automations the conflict scanner, redundant
+target and trigger drift checks, the automation audit, manual habit and
+button-press "already automated" checks, and the "in automation" pill saw
+no triggers and no actions. Existing automations are now read in either
+style, and targets inside `choose` / `if` / `sequence` / `parallel` /
+`repeat` blocks and `data: entity_id` count too. Audit fixes write back in
+the style the automation was saved in. Redundant targets are now judged
+per action step, so a group in one branch and its member in another (or
+a group turned off and a member turned on) is no longer flagged. Thanks
+to @erasmus83 for the detailed report (#131).
+
 ## [1.25.4] — 2026-12-17
 
 ### Fixed — Never-used AI agents flagged as unavailable devices

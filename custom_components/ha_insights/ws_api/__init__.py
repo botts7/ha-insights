@@ -510,6 +510,7 @@ async def ws_list(
     try:
         from ..apply.conflict_scanner import _as_list, _extract_target_entities
         from ..detectors import _load_existing_automations
+        from ..lib.automation_keys import flatten_actions, step_service
 
         # v1.2: pull container + script-target relationships straight from
         # the cached hierarchy instead of re-walking the state machine.
@@ -553,10 +554,8 @@ async def ws_list(
             referenced |= _extract_target_entities(auto.get("action"))
             # Action SERVICE calls — `service: script.X` doesn't appear as
             # a target so _extract_target_entities misses it. Add explicitly.
-            for action in _as_list(auto.get("action")):
-                if not isinstance(action, dict):
-                    continue
-                svc = action.get("service")
+            for action in flatten_actions(auto.get("action")):
+                svc = step_service(action)
                 if isinstance(svc, str) and svc.startswith("script."):
                     # script.evening_lights → script.evening_lights (entity_id form)
                     referenced.add(svc)

@@ -57,7 +57,7 @@ class RedundantTargetDetector(Detector):
         if not ctx.detector_config.get("legacy_emit"):
             return []
 
-        from ..apply.conflict_scanner import _extract_target_entities
+        from ..apply.conflict_scanner import _targets_per_step
 
         # Prefer the central hierarchy's strict parent→members map.
         # Fall back to the legacy container_to_members during migration.
@@ -71,20 +71,23 @@ class RedundantTargetDetector(Detector):
         insights: list[Insight] = []
 
         for auto in ctx.existing_automations:
-            targets = _extract_target_entities(auto.get("action"))
-            if len(targets) < 2:
-                continue
-
-            # Find redundant pairs: a container in `targets` that also has
-            # one or more of its members in `targets`.
+            # Find redundant pairs within one action step: a container
+            # that step targets along with one or more of its members.
+            # Per step (#131): different branches or steps aren't
+            # redundant with each other.
             redundancies: list[tuple[str, list[str]]] = []
-            for candidate in sorted(targets):
-                members = container_map.get(candidate, frozenset())
-                if not members:
+            seen: set[str] = set()
+            for targets in _targets_per_step(auto.get("action")):
+                if len(targets) < 2:
                     continue
-                overlapping_members = sorted(targets & members)
-                if overlapping_members:
-                    redundancies.append((candidate, overlapping_members))
+                for candidate in sorted(targets):
+                    members = container_map.get(candidate, frozenset())
+                    if not members or candidate in seen:
+                        continue
+                    overlapping_members = sorted(targets & members)
+                    if overlapping_members:
+                        seen.add(candidate)
+                        redundancies.append((candidate, overlapping_members))
 
             if not redundancies:
                 continue

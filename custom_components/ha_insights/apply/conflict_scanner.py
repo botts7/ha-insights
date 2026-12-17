@@ -395,21 +395,47 @@ def _extract_service_targets(actions: Any) -> dict[str, set[str]]:
     return out
 
 
-def _extract_target_entities(actions: Any) -> set[str]:
-    """Pull all entity_ids from a list of action dicts."""
+def _step_targets(step: dict[str, Any]) -> set[str]:
+    """Entity_ids one action step acts on, not counting nested steps.
+
+    Reads ``target.entity_id``, ``data.entity_id`` and the legacy
+    top-level ``entity_id`` (not on a condition step: there it is what
+    the step checks). Comma-separated strings are split.
+    """
     entities: set[str] = set()
-    for action in _as_list(actions):
-        if not isinstance(action, dict):
-            continue
-        target = action.get("target")
-        if isinstance(target, dict):
-            eid = target.get("entity_id")
-            if isinstance(eid, str):
-                entities.add(eid)
-            elif isinstance(eid, list):
-                entities.update(e for e in eid if isinstance(e, str))
-        # legacy form: action.entity_id
-        eid_top = action.get("entity_id")
-        if isinstance(eid_top, str):
-            entities.add(eid_top)
+
+    def _add(value: Any) -> None:
+        for item in _as_list(value):
+            if isinstance(item, str):
+                entities.update(p.strip() for p in item.split(",") if p.strip())
+
+    target = step.get("target")
+    if isinstance(target, dict):
+        _add(target.get("entity_id"))
+    data = step.get("data")
+    if isinstance(data, dict):
+        _add(data.get("entity_id"))
+    if "condition" not in step:
+        _add(step.get("entity_id"))
+    return entities
+
+
+def _targets_per_step(actions: Any) -> list[set[str]]:
+    """``_step_targets`` for every step, nested ones included."""
+    from ..lib.automation_keys import flatten_actions
+
+    return [_step_targets(step) for step in flatten_actions(actions)]
+
+
+def _extract_target_entities(actions: Any) -> set[str]:
+    """Pull every entity_id the actions act on.
+
+    Walks nested ``choose`` / ``default`` / ``if-then-else`` /
+    ``sequence`` / ``parallel`` / ``repeat`` blocks (#131). Condition
+    steps and ``wait_for_trigger`` only read entities, so they don't
+    count.
+    """
+    entities: set[str] = set()
+    for step_targets in _targets_per_step(actions):
+        entities |= step_targets
     return entities
