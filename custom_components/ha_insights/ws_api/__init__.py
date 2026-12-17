@@ -2012,6 +2012,10 @@ async def ws_scan_now(
             blocked_entities=get_blocked_entities(entry),
             area_filter=get_scan_areas(entry),
         )
+        # Right after a restart the buffer is still being backfilled.
+        from ..lib.backfill_gate import wait_for_backfill
+
+        await wait_for_backfill(entry_data)
         try:
             summary = await run_all_detectors(
                 hass,

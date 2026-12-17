@@ -290,6 +290,16 @@ async def fire_mobile_notifications(
             )
             continue
         service = target.split(".", 1)[1]
+        if not hass.services.has_service("notify", service):
+            # Phone not registered (yet): right after a restart the
+            # mobile_app integration may still be loading. Not an error;
+            # the insight still shows in the panel and the digest.
+            _LOGGER.info(
+                "HA Insights mobile push skipped: %s isn't available "
+                "(mobile app still loading, or the phone was removed)",
+                target,
+            )
+            continue
         try:
             await hass.services.async_call(
                 "notify",

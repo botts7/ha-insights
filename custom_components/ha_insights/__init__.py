@@ -1048,6 +1048,11 @@ def _async_register_services(hass: HomeAssistant) -> None:
                 blocked_entities=blocked,
                 area_filter=areas,
             )
+            # Right after a restart the buffer is still being backfilled;
+            # scanning now would judge on minutes of data.
+            from .lib.backfill_gate import wait_for_backfill
+
+            await wait_for_backfill(entry_data)
             # User invoked the service directly — same logic as the WS
             # button: setup-phase guard exists for AUTOMATIC paths, not
             # explicit user action. Threading + watchdog keep it safe

@@ -787,7 +787,20 @@ async def run_all_detectors(
     # a fresh empty buffer, user clicked Scan before backfill completed.
     # Threshold of 100 is generous; even a tiny install has >100 events
     # within minutes of normal operation.
-    if buffer_size < 100:
+    from ..const import DOMAIN as _SWEEP_DOMAIN
+    from ..lib.backfill_gate import backfill_running
+
+    backfill_busy = entry is not None and backfill_running(
+        hass.data.get(_SWEEP_DOMAIN, {}).get(entry.entry_id)
+    )
+    if backfill_busy:
+        _LOGGER.warning(
+            "HA Insights scan: history backfill still running; skipping "
+            "the sweep step so insights the partial buffer didn't "
+            "re-emit aren't retired"
+        )
+        swept = 0
+    elif buffer_size < 100:
         _LOGGER.warning(
             "HA Insights scan: buffer only had %d events; skipping the "
             "sweep step to protect existing insights from being deleted "

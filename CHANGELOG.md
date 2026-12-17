@@ -31,6 +31,25 @@ goes through one helper that uses the new API where it exists and the old
 one on older Home Assistant, so the warnings are gone and nothing breaks
 in 2027.9.
 
+### Fixed — Scans right after a restart
+
+- **Insights retired by an early scan.** A scan started while the history
+  backfill was still running (about a minute after a restart) saw only a
+  few hundred events, and the stale-insight sweep then retired whatever
+  that scan didn't re-emit (37 insights in one run). Scan now and the
+  panel's Scan button wait for the backfill, and the sweep is skipped
+  while a backfill is running.
+- **Mobile push errors after a restart.** If a phone's `notify` service
+  wasn't registered yet (the mobile app integration still loading) every
+  push logged an error with a traceback. It's now skipped with an info
+  line.
+- **Unavailable-device check timing out after a restart.** HA resets
+  `last_changed` on restart, so the check asked the recorder about every
+  unavailable entity (551 on one install, about a minute) and ran past
+  its 30 s budget on every scan for the next two days. Answers are now
+  cached per entity while its state is unchanged, so only the first scan
+  pays for the query.
+
 ## [1.25.4] — 2026-12-17
 
 ### Fixed — Never-used AI agents flagged as unavailable devices
