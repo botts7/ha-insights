@@ -38,6 +38,7 @@ from .base import Detector, DetectorContext, Maturity, register_detector
 # Window matched to FrequencyAnomalyDetector for consistency. Older
 # shifts are stable enough that re-flagging them adds noise.
 _LOOKBACK_DAYS = 14
+
 # Recency filter — only emit shifts that landed at least 2 days ago
 # (we need post-shift stability) and within the last _LOOKBACK_DAYS - 4
 # days (older shifts users have already noticed).
@@ -80,6 +81,23 @@ _RELEVANT_DOMAINS: frozenset[str] = frozenset(
         "climate",
     }
 )
+
+
+def _first_whole_day(
+    first_seen: datetime, baseline_start: datetime, today_local_date: date
+) -> date:
+    """First whole day of history the buffer holds for one entity.
+
+    An entity seen on the window's first day counts from that day, so a
+    quiet entity whose first event that day came late isn't cut short.
+    Otherwise the day of its first event is only part-covered and the
+    next day is the first whole one. The buffer can't tell "silent" from
+    "not recorded", so an entity first seen later is assumed to have no
+    data before that.
+    """
+    if first_seen < baseline_start + timedelta(days=1):
+        return today_local_date - timedelta(days=_LOOKBACK_DAYS)
+    return dt_util.as_local(first_seen).date() + timedelta(days=1)
 
 
 @register_detector
@@ -133,6 +151,9 @@ class StateShiftDetector(Detector):
         # would skew the analysis).
         daily: dict[str, dict[date, int]] = defaultdict(lambda: defaultdict(int))
         total: dict[str, int] = defaultdict(int)
+        # Each entity's first counted event, so the series only spans the
+        # days the buffer holds for it (missing days aren't quiet days).
+        first_seen: dict[str, datetime] = {}
         for ev in events:
             if is_unavailable_transition(ev.old_state, ev.new_state):
                 continue
@@ -156,6 +177,9 @@ class StateShiftDetector(Detector):
             local_d = dt_util.as_local(ev.timestamp).date()
             daily[ev.entity_id][local_d] += 1
             total[ev.entity_id] += 1
+            seen = first_seen.get(ev.entity_id)
+            if seen is None or ev.timestamp < seen:
+                first_seen[ev.entity_id] = ev.timestamp
 
         # Build per-entity (timestamps, values) and scan.
         insights: list[Insight] = []
@@ -164,8 +188,28 @@ class StateShiftDetector(Detector):
                 continue
             if entity_id in ctx.blocked_entities:
                 continue
+            # The buffer-wide warm-up gate above passes once ANY entity
+            # has a week of history. An entity recorded only recently
+            # (new device, newly included in the recorder) needs its own
+            # week, and the days before its history starts aren't quiet
+            # days. Its part-covered first day is left out as well: it
+            # would read as a quiet day followed by a jump.
+            first_day = _first_whole_day(
+                first_seen[entity_id], baseline_start, today_local_date
+            )
+            covered_days = (today_local_date - first_day).days
+            if covered_days < self.MIN_DATA_DAYS_FOR_EMIT:
+                continue
+            # Every covered day, with zero for days the entity was quiet,
+            # so pre/post-shift means are per covered day.
+            covered = {
+                today_local_date - timedelta(days=offset): day_buckets.get(
+                    today_local_date - timedelta(days=offset), 0
+                )
+                for offset in range(covered_days, 0, -1)
+            }
             timestamps, values = self._materialize_series(
-                day_buckets, today_local_date
+                covered, today_local_date, covered_days
             )
             if not timestamps:
                 continue
@@ -215,7 +259,7 @@ class StateShiftDetector(Detector):
             # distinguish "newly added" from "was offline."
             pre_shift_event_count = sum(
                 count
-                for d, count in day_buckets.items()
+                for d, count in covered.items()
                 if d < cp.detected_at.date()
             )
             if pre_shift_event_count < _MIN_PRE_SHIFT_EVENTS:
@@ -229,7 +273,7 @@ class StateShiftDetector(Detector):
                     magnitude=cp.magnitude,
                     confidence=cp.confidence,
                     backend=str(cp.backend),
-                    day_buckets=day_buckets,
+                    day_buckets=covered,
                     today_local_date=today_local_date,
                 )
             )
@@ -242,12 +286,13 @@ class StateShiftDetector(Detector):
         self,
         day_buckets: dict[date, int],
         today_local_date: date,
+        days: int = _LOOKBACK_DAYS,
     ) -> tuple[list[datetime], list[float]]:
         """Build a contiguous (timestamps, values) tuple covering the
-        full lookback window. Missing days fill as zero."""
+        last `days` days. Missing days fill as zero."""
         timestamps: list[datetime] = []
         values: list[float] = []
-        for offset in range(_LOOKBACK_DAYS, 0, -1):
+        for offset in range(days, 0, -1):
             d = today_local_date - timedelta(days=offset)
             timestamps.append(datetime(d.year, d.month, d.day, tzinfo=UTC))
             values.append(float(day_buckets.get(d, 0)))
