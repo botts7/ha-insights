@@ -19,6 +19,12 @@ def validate_automation(payload: dict[str, Any]) -> list[str]:
     block apply based on the result.
     """
     errors: list[str] = []
+    # Accept the current UI-editor spellings too (#131): audit fixes for
+    # UI-saved automations keep `triggers:` / `actions:` / `trigger: time`.
+    from ..lib.automation_keys import normalize_automation
+
+    if isinstance(payload, dict):
+        payload = normalize_automation(payload)
 
     triggers = payload.get("trigger")
     if triggers is None:

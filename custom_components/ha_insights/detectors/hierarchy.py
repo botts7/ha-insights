@@ -26,6 +26,8 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, ClassVar
 
+from ..lib.device_compat import iter_devices
+
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
 
@@ -315,7 +317,7 @@ def build_hierarchy(hass: HomeAssistant) -> EntityHierarchy:
         from homeassistant.helpers import device_registry as dr
 
         dev_reg = dr.async_get(hass)
-        for device in dev_reg.devices.values():
+        for device in iter_devices(dev_reg):
             device_to_area[device.id] = device.area_id
     except Exception:  # pragma: no cover — defensive
         pass

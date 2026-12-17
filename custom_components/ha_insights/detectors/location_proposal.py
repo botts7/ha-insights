@@ -77,6 +77,7 @@ from ..lib.correlation_primitives import (
     MIN_SAMPLES_FOR_CORR,
     time_aligned_correlation,
 )
+from ..lib.device_compat import iter_devices
 from .base import Detector, DetectorContext, Maturity, register_detector
 
 # Same window + bin size as v1.11.0 for consistency.
@@ -149,7 +150,7 @@ class LocationProposalDetector(Detector):
         # area. Without this, sensors on an area-tagged device looked
         # unassigned and got proposals for the area they're already in.
         device_area: dict[str, str | None] = {
-            dev.id: dev.area_id for dev in dr.async_get(ctx.hass).devices.values()
+            dev.id: dev.area_id for dev in iter_devices(dr.async_get(ctx.hass))
         }
 
         # Map entity_id → (device_class, area_id_or_None)

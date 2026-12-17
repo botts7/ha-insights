@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING
 
 from homeassistant.core import CoreState, HomeAssistant
 
+from ..lib.automation_keys import normalize_automation
 from .base import DETECTORS, Detector, DetectorContext, register_detector
 
 if TYPE_CHECKING:
@@ -786,7 +787,20 @@ async def run_all_detectors(
     # a fresh empty buffer, user clicked Scan before backfill completed.
     # Threshold of 100 is generous; even a tiny install has >100 events
     # within minutes of normal operation.
-    if buffer_size < 100:
+    from ..const import DOMAIN as _SWEEP_DOMAIN
+    from ..lib.backfill_gate import backfill_running
+
+    backfill_busy = entry is not None and backfill_running(
+        hass.data.get(_SWEEP_DOMAIN, {}).get(entry.entry_id)
+    )
+    if backfill_busy:
+        _LOGGER.warning(
+            "HA Insights scan: history backfill still running; skipping "
+            "the sweep step so insights the partial buffer didn't "
+            "re-emit aren't retired"
+        )
+        swept = 0
+    elif buffer_size < 100:
         _LOGGER.warning(
             "HA Insights scan: buffer only had %d events; skipping the "
             "sweep step to protect existing insights from being deleted "
@@ -1299,59 +1313,21 @@ def _entities_acted_on(
     """
     if not existing_automations:
         return frozenset()
-    found: set[str] = set()
     try:
         from ..apply.conflict_scanner import _extract_target_entities
     except Exception:  # pragma: no cover — defensive
         return frozenset()
+    out: set[str] = set()
     for auto in existing_automations:
         for key in ("actions", "action"):
             actions = auto.get(key)
             if actions is None:
                 continue
             try:
-                steps = _flatten_actions(actions)
-                found |= _extract_target_entities(steps)
-                for step in steps:
-                    data = step.get("data")
-                    if isinstance(data, dict):
-                        found |= _extract_target_entities([data])
+                out |= _extract_target_entities(actions)
             except Exception:  # pragma: no cover — best-effort
                 continue
-    out: set[str] = set()
-    for value in found:
-        out.update(part.strip() for part in value.split(",") if part.strip())
     return frozenset(out)
-
-
-# Keys under which HA script syntax nests further action lists.
-_NESTED_ACTION_KEYS = ("sequence", "default", "then", "else", "parallel")
-# Guards against pathological nesting (or a self-referencing YAML anchor).
-_MAX_ACTION_DEPTH = 32
-
-
-def _flatten_actions(actions: object, depth: int = 0) -> list[dict]:
-    """Return every action dict in ``actions``, including nested ones."""
-    if depth > _MAX_ACTION_DEPTH:
-        return []
-    if actions is None:
-        return []
-    out: list[dict] = []
-    for action in actions if isinstance(actions, list) else [actions]:
-        if not isinstance(action, dict):
-            continue
-        out.append(action)
-        for key in _NESTED_ACTION_KEYS:
-            if key in action:
-                out.extend(_flatten_actions(action[key], depth + 1))
-        choose = action.get("choose")
-        for option in choose if isinstance(choose, list) else [choose]:
-            if isinstance(option, dict):
-                out.extend(_flatten_actions(option.get("sequence"), depth + 1))
-        repeat = action.get("repeat")
-        if isinstance(repeat, dict):
-            out.extend(_flatten_actions(repeat.get("sequence"), depth + 1))
-    return out
 
 
 async def _load_existing_automations(hass: HomeAssistant) -> list[dict]:
@@ -1479,7 +1455,18 @@ async def _load_existing_automations(hass: HomeAssistant) -> list[dict]:
             dup_count,
             anon_count,
         )
-    return automations
+    # #131: the UI editor saves `triggers:` / `actions:`, `trigger: time`
+    # and `action: light.turn_on`; detectors read the older names. One
+    # normalised copy per automation, with the as-saved config kept
+    # under ORIGINAL_KEY for code that writes back (audit fixes).
+    normalized: list[dict] = []
+    for raw in automations:
+        try:
+            normalized.append(normalize_automation(raw))
+        except Exception:  # pragma: no cover — one odd config mustn't sink the scan
+            _LOGGER.debug("could not normalise automation %r", raw.get("alias"), exc_info=True)
+            normalized.append(raw)
+    return normalized
 
 
 __all__ = [

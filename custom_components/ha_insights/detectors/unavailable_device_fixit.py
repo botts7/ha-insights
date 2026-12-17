@@ -57,12 +57,16 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
 from ..insight import Insight, InsightKind
+from ..lib.unavailable_since_cache import UnavailableSinceCache
 from .base import Detector, DetectorContext, Maturity, register_detector
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant, State
 
 _LOGGER = logging.getLogger(__name__)
+
+# Recorder answers kept across scans (see Stage 2 in scan()).
+_SINCE_CACHE = UnavailableSinceCache()
 
 # Trip the detector at 48 hours stuck. Tunable later if real-install
 # feedback says lots of legitimate devices have brief multi-hour
@@ -222,18 +226,35 @@ class UnavailableDeviceFixItDetector(Detector):
         # timestamp is the true "unavailable_since" — entity has been
         # continuously unavailable ever since. Bulk query (one recorder
         # call, not one per entity).
-        recorder_unavailable_since: dict[str, datetime] = {}
-        lower_bounds: set[str] = set()
-        if suspect_eids:
-            (
-                recorder_unavailable_since,
-                lower_bounds,
-            ) = await _recorder_unavailable_since(
+        # Answers are cached per entity while its live state is unchanged
+        # (lib/unavailable_since_cache.py): after a restart the first
+        # query can outrun the detector budget, and without the cache
+        # every scan for the next 48 h repeated it.
+        suspect_set = set(suspect_eids)
+        live_by_suspect = {
+            state.entity_id: lc
+            for state, lc in candidates
+            if state.entity_id in suspect_set
+        }
+        (
+            recorder_unavailable_since,
+            lower_bounds,
+            to_query,
+        ) = _SINCE_CACHE.split(live_by_suspect)
+        if to_query:
+            queried_since, queried_bounds = await _recorder_unavailable_since(
                 ctx.hass,
-                suspect_eids,
+                to_query,
                 lookback_days=_RECORDER_LOOKBACK_DAYS,
                 now=now,
             )
+            _SINCE_CACHE.store(
+                {eid: live_by_suspect[eid] for eid in to_query},
+                queried_since,
+                queried_bounds,
+            )
+            recorder_unavailable_since.update(queried_since)
+            lower_bounds |= queried_bounds
 
         # Stage 3: compute effective unavailable_since per candidate.
         # min(live, recorder) so we prefer the older timestamp when

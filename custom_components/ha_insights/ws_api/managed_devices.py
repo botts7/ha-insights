@@ -37,6 +37,7 @@ import voluptuous as vol
 from homeassistant.components import websocket_api
 
 from ..const import DOMAIN
+from ..lib.device_compat import device_attr
 from ._helpers import _require_admin
 
 if TYPE_CHECKING:
@@ -111,8 +112,8 @@ async def ws_list_managed_devices(
             out.append({
                 "device_id": device_id,
                 "name": device.name_by_user or device.name or device_id[:8],
-                "manufacturer": device.manufacturer,
-                "model": device.model,
+                "manufacturer": device_attr(device, "manufacturer"),
+                "model": device_attr(device, "model"),
                 "entity_count": entity_counts.get(device_id, 0),
                 "deleted": False,
             })

@@ -21,6 +21,18 @@ from custom_components.ha_insights.detectors.unavailable_device_fixit import (
 )
 from custom_components.ha_insights.insight import InsightKind
 
+
+@pytest.fixture(autouse=True)
+def _clear_since_cache():
+    """Recorder answers are cached across scans; keep tests independent."""
+    from custom_components.ha_insights.detectors import (
+        unavailable_device_fixit as mod,
+    )
+
+    mod._SINCE_CACHE.clear()
+    yield
+    mod._SINCE_CACHE.clear()
+
 # ---------- Fake HA state + registry --------------------------------
 
 
@@ -580,3 +592,52 @@ async def test_recorder_counts_from_the_drop_not_the_last_reading(monkeypatch) -
 
     assert since == {"sensor.steady": dropped}
     assert lower_bounds == set()
+
+
+# ---------- Recorder answers are cached across scans ------------------
+
+
+@pytest.mark.asyncio
+async def test_recorder_answer_reused_while_state_unchanged(monkeypatch) -> None:
+    """After a restart the recorder query can outrun the detector budget.
+    The answer is cached per entity while its live state is unchanged,
+    so the next scan doesn't ask again."""
+    from custom_components.ha_insights.detectors import (
+        unavailable_device_fixit as mod,
+    )
+
+    states = [_state("sensor.dead", "unavailable", hours_ago=1, friendly="Dead")]
+    dead_since = datetime.now(tz=UTC) - timedelta(days=5)
+    calls: list[list[str]] = []
+
+    async def _fake_recorder(_hass, eids, *, lookback_days, now):
+        calls.append(list(eids))
+        return {"sensor.dead": dead_since}, set()
+
+    monkeypatch.setattr(mod, "_recorder_unavailable_since", _fake_recorder)
+    first = await UnavailableDeviceFixItDetector().scan(_ctx(states))
+    second = await UnavailableDeviceFixItDetector().scan(_ctx(states))
+    assert calls == [["sensor.dead"]]
+    assert [i.title for i in first] == [i.title for i in second]
+    assert len(second) == 1
+
+    # The entity's state changed (new last_changed): ask again.
+    states2 = [_state("sensor.dead", "unavailable", hours_ago=0.5, friendly="Dead")]
+    await UnavailableDeviceFixItDetector().scan(_ctx(states2))
+    assert len(calls) == 2
+
+
+def test_since_cache_keeps_only_real_answers_and_current_suspects() -> None:
+    from custom_components.ha_insights.lib.unavailable_since_cache import (
+        UnavailableSinceCache,
+    )
+
+    now = datetime.now(tz=UTC)
+    cache = UnavailableSinceCache()
+    live = {"a": now, "b": now, "c": now}
+    cache.store(live, {"a": now - timedelta(days=3), "b": now - timedelta(days=20)}, {"b"})
+    since, bounds, to_query = cache.split(live)
+    assert set(since) == {"a", "b"} and bounds == {"b"}
+    assert to_query == ["c"]  # no answer for c: asked again
+    cache.split({"a": now})  # b and c no longer suspects
+    assert len(cache) == 1

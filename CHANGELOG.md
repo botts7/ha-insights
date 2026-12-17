@@ -4,6 +4,52 @@ All notable changes to this project are documented in this file. Format follows 
 
 ## [Unreleased]
 
+### Fixed — Automations saved by the UI editor were invisible to most checks
+
+Since HA 2024.10 the automation editor saves `triggers:` / `conditions:` /
+`actions:`, `trigger: time` inside triggers and `action: light.turn_on`
+inside steps (the last since 2024.8). Most of HA Insights only read the
+older names, so for UI-saved automations the conflict scanner, redundant
+target and trigger drift checks, the automation audit, manual habit and
+button-press "already automated" checks, and the "in automation" pill saw
+no triggers and no actions. Existing automations are now read in either
+style, and targets inside `choose` / `if` / `sequence` / `parallel` /
+`repeat` blocks and `data: entity_id` count too. Audit fixes write back in
+the style the automation was saved in. Redundant targets are now judged
+per action step, so a group in one branch and its member in another (or
+a group turned off and a member turned on) is no longer flagged. Steps
+switched off with `enabled: false` no longer count as acting on their
+targets. Thanks to @erasmus83 for the detailed report (#131).
+
+### Fixed — Device registry deprecation warnings on HA 2026.12+
+
+Newer Home Assistant logs warnings (breaking in 2027.9 and 2027.10) when an
+integration uses `device_registry.devices` as a mapping, reads
+DeviceEntry-only fields such as `connections` or `manufacturer` on a child
+device, or reads `DeviceEntry.config_entries`. Device registry access now
+goes through one helper that uses the new API where it exists and the old
+one on older Home Assistant, so the warnings are gone and nothing breaks
+in 2027.9.
+
+### Fixed — Scans right after a restart
+
+- **Insights retired by an early scan.** A scan started while the history
+  backfill was still running (about a minute after a restart) saw only a
+  few hundred events, and the stale-insight sweep then retired whatever
+  that scan didn't re-emit (37 insights in one run). Scan now and the
+  panel's Scan button wait for the backfill, and the sweep is skipped
+  while a backfill is running.
+- **Mobile push errors after a restart.** If a phone's `notify` service
+  wasn't registered yet (the mobile app integration still loading) every
+  push logged an error with a traceback. It's now skipped with an info
+  line.
+- **Unavailable-device check timing out after a restart.** HA resets
+  `last_changed` on restart, so the check asked the recorder about every
+  unavailable entity (551 on one install, about a minute) and ran past
+  its 30 s budget on every scan for the next two days. Answers are now
+  cached per entity while its state is unchanged, so only the first scan
+  pays for the query.
+
 ## [1.25.4] — 2026-12-17
 
 ### Fixed — Never-used AI agents flagged as unavailable devices

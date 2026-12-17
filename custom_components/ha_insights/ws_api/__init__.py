@@ -18,6 +18,7 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 
 from ..const import DOMAIN
+from ..lib.device_compat import iter_devices
 from ..lib.offline_expected import OFFLINE_DETECTORS
 from ..lib.title_cleanup import (
     strip_already_automated_cta as _strip_already_automated_cta,
@@ -486,7 +487,7 @@ async def ws_list(
         from homeassistant.helpers import device_registry as _dr
 
         d_reg = _dr.async_get(hass)
-        for device in d_reg.devices.values():
+        for device in iter_devices(d_reg):
             device_name_by_id[device.id] = (
                 device.name_by_user or device.name or device.id[:8]
             )
@@ -510,6 +511,7 @@ async def ws_list(
     try:
         from ..apply.conflict_scanner import _as_list, _extract_target_entities
         from ..detectors import _load_existing_automations
+        from ..lib.automation_keys import flatten_actions, step_service
 
         # v1.2: pull container + script-target relationships straight from
         # the cached hierarchy instead of re-walking the state machine.
@@ -553,10 +555,8 @@ async def ws_list(
             referenced |= _extract_target_entities(auto.get("action"))
             # Action SERVICE calls — `service: script.X` doesn't appear as
             # a target so _extract_target_entities misses it. Add explicitly.
-            for action in _as_list(auto.get("action")):
-                if not isinstance(action, dict):
-                    continue
-                svc = action.get("service")
+            for action in flatten_actions(auto.get("action")):
+                svc = step_service(action)
                 if isinstance(svc, str) and svc.startswith("script."):
                     # script.evening_lights → script.evening_lights (entity_id form)
                     referenced.add(svc)
@@ -585,7 +585,9 @@ async def ws_list(
             try:
                 from ..apply.conflict_scanner import _extract_target_entities
 
-                out |= _extract_target_entities(ins.payload.get("action"))
+                out |= _extract_target_entities(
+                    ins.payload.get("action", ins.payload.get("actions"))
+                )
             except Exception:
                 pass
         return out
@@ -2010,6 +2012,10 @@ async def ws_scan_now(
             blocked_entities=get_blocked_entities(entry),
             area_filter=get_scan_areas(entry),
         )
+        # Right after a restart the buffer is still being backfilled.
+        from ..lib.backfill_gate import wait_for_backfill
+
+        await wait_for_backfill(entry_data)
         try:
             summary = await run_all_detectors(
                 hass,
