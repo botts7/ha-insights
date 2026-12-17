@@ -13,6 +13,7 @@ unavailable-device detector flagged them as "unavailable for N days";
 e.g. an OpenAI integration's agents that hadn't been used yet. `unknown`
 is now normal for `ai_task`, `conversation`, `notify`, `stt`, `tts` and
 `wake_word`. `unavailable` is still flagged.
+
 ### Fixed — Unavailable devices dead for months all said "14 days"
 
 After a restart the unavailable-device detector looks up when each
@@ -36,6 +37,7 @@ The panel's detail dialog says "Unavailable for at least N days" for
 these too (re-bundled `static/panel.js` from ha-insights-card, see the
 linked card PR), and floors days like the title, so it no longer says
 11 days under a 10-day title.
+
 ### Fixed — Frequency anomaly baselines for recently recorded entities
 
 The frequency anomaly detector divided every entity's baseline by 13
@@ -49,6 +51,7 @@ check used to look only at the buffer as a whole. When the baseline
 rests on less than the full window, the card title now says so (for
 example "~10.0/day baseline over 8 days"). Entities with the full
 13 days behave as before, with the same title.
+
 ### Fixed — State shift counted attribute-only updates as activity
 
 The state shift detector counted every state_changed event, including
@@ -57,6 +60,7 @@ the recorder backfill doesn't, so for an entity with frequent attribute
 updates (a media player, a climate entity) the day live capture took
 over from the recorder history looked like a jump in activity. State
 shift now counts real state changes only, as seasonality already does.
+
 ### Fixed — State shift judged entities on days it had no data for
 
 The state shift detector built each entity's daily series over the full
@@ -68,6 +72,7 @@ is now judged only over the whole days the buffer holds for it, and
 needs a week of them. The before/after averages in the title now count
 quiet days within that history as zero instead of leaving them out, so
 an entity active every other day no longer shows double its real rate.
+
 ### Fixed — "entity_ids must be provided" error from the recorder-depth probes
 
 The audit rollup and the recorder-status check work out how far back the
@@ -77,6 +82,7 @@ HA rejects with `ValueError: entity_ids must be provided`. HA's recorder
 logged that at ERROR with a traceback each time, and both probes then
 reported the recorder's depth as unknown. They now pass the current
 entity IDs.
+
 ### Fixed — "Already automated" check missed automations saved by the UI editor
 
 Detectors that suggest a new automation (long tail, manual habit, streak,
