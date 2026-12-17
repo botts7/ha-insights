@@ -37,6 +37,7 @@ import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.core import callback
 
+from ..lib.device_compat import device_connections
 from ._helpers import _require_admin
 
 if TYPE_CHECKING:
@@ -127,7 +128,7 @@ async def ws_ble_capability(
             dev = d_reg.async_get(er_ent.device_id)
             if dev is not None:
                 connections = [
-                    (t, v) for t, v in (dev.connections or set())
+                    (t, v) for t, v in device_connections(dev)
                 ]
         state = hass.states.get(eid)
         if state is not None:

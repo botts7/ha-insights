@@ -74,6 +74,7 @@ from typing import Any
 
 from ..insight import Insight, InsightKind
 from ..lib.area_resolution import effective_area_id
+from ..lib.device_compat import device_connections, iter_devices
 from ..lib.wifi_find_capability import (
     WifiFindCapability,
     wifi_find_capability_for,
@@ -303,12 +304,12 @@ class WifiFindDetector(Detector):
         mac_to_device_id: dict[str, str] = {}
         device_area: dict[str, str | None] = {}
         device_name: dict[str, str] = {}
-        for dev in d_reg.devices.values():
+        for dev in iter_devices(d_reg):
             device_area[dev.id] = dev.area_id
             device_name[dev.id] = (
                 dev.name_by_user or dev.name or dev.id
             )
-            for conn_type, conn_value in dev.connections:
+            for conn_type, conn_value in device_connections(dev):
                 if conn_type == "mac" and conn_value:
                     mac_to_device_id[conn_value.lower()] = dev.id
 

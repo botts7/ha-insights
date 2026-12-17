@@ -22,6 +22,7 @@ from homeassistant.core import callback
 from homeassistant.helpers import config_validation as cv
 
 from .const import DOMAIN
+from .lib.device_compat import device_attr
 
 CONF_LLM_MODE = "llm_mode"
 CONF_CLOUD_CONSENT = "cloud_consent"
@@ -1570,8 +1571,9 @@ class HaInsightsOptionsFlow(OptionsFlow):
                 device = d_reg.async_get(did)
                 if device is not None:
                     label = device.name_by_user or device.name or label
-                    if device.manufacturer:
-                        label = f"{label} · {device.manufacturer}"
+                    manufacturer = device_attr(device, "manufacturer")
+                    if manufacturer:
+                        label = f"{label} · {manufacturer}"
                 else:
                     label = f"<deleted: {label}>"
             device_choices[did] = label

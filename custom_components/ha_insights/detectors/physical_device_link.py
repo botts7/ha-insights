@@ -70,6 +70,7 @@ from ..lib.correlation_primitives import (
     CorrelationResult,
     time_aligned_correlation,
 )
+from ..lib.device_compat import device_connections
 from .base import Detector, DetectorContext, Maturity, register_detector
 
 if TYPE_CHECKING:
@@ -296,7 +297,7 @@ class PhysicalDeviceLinkDetector(Detector):
                 dev = d_reg.async_get(ent.device_id)
                 if dev is None:
                     continue
-                for ct, cv in (dev.connections or set()):
+                for ct, cv in device_connections(dev):
                     if isinstance(ct, str) and isinstance(cv, str) and cv:
                         by_signal[(ct, cv.lower())].append(ent.entity_id)
                 for ct, cv in (dev.identifiers or set()):
@@ -344,7 +345,7 @@ class PhysicalDeviceLinkDetector(Detector):
             # `for ct, cv in ...` unpacking with ValueError. Tolerate
             # both shapes by taking only the first two elements; skip
             # anything malformed (None, 1-tuple, non-iterable).
-            for conn in (dev.connections or set()):
+            for conn in device_connections(dev):
                 if not conn or len(conn) < 2:
                     continue
                 ct, cv = conn[0], conn[1]

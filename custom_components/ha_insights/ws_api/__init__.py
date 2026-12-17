@@ -18,6 +18,7 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 
 from ..const import DOMAIN
+from ..lib.device_compat import iter_devices
 from ..lib.offline_expected import OFFLINE_DETECTORS
 from ..lib.title_cleanup import (
     strip_already_automated_cta as _strip_already_automated_cta,
@@ -486,7 +487,7 @@ async def ws_list(
         from homeassistant.helpers import device_registry as _dr
 
         d_reg = _dr.async_get(hass)
-        for device in d_reg.devices.values():
+        for device in iter_devices(d_reg):
             device_name_by_id[device.id] = (
                 device.name_by_user or device.name or device.id[:8]
             )

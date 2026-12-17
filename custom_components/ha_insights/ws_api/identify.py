@@ -38,6 +38,7 @@ from homeassistant.components import websocket_api
 from homeassistant.core import callback
 
 from ..const import DOMAIN
+from ..lib.device_compat import device_attr, device_connections, iter_devices
 from ._helpers import _require_admin
 
 if TYPE_CHECKING:
@@ -126,13 +127,13 @@ async def ws_identify_capability(
             original_name=er_ent.original_name,
         )
     all_device_records: dict[str, DeviceRecord] = {}
-    for dev in d_reg.devices.values():
+    for dev in iter_devices(d_reg):
         all_device_records[dev.id] = DeviceRecord(
             device_id=dev.id,
-            manufacturer=dev.manufacturer,
-            model=dev.model,
-            via_device_id=dev.via_device_id,
-            connections=[(t, v) for t, v in (dev.connections or set())],
+            manufacturer=device_attr(dev, "manufacturer"),
+            model=device_attr(dev, "model"),
+            via_device_id=device_attr(dev, "via_device_id"),
+            connections=[(t, v) for t, v in device_connections(dev)],
             identifiers=[(t, v) for t, v in (dev.identifiers or set())],
         )
     # Only collect state attributes for the requested entities + their
@@ -169,8 +170,8 @@ async def ws_identify_capability(
             if er_entry.device_id is not None:
                 dev = d_reg.async_get(er_entry.device_id)
                 if dev is not None:
-                    manufacturer = dev.manufacturer
-                    model = dev.model
+                    manufacturer = device_attr(dev, "manufacturer")
+                    model = device_attr(dev, "model")
             # `platform` on EntityRegistryEntry is the integration
             # domain that created the entity.
             integration_domain = er_entry.platform

@@ -31,6 +31,8 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
+from ..lib.device_compat import device_config_entry_ids
+
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
 
@@ -114,7 +116,7 @@ def get_user_id_for_entity(
             d_reg = dr.async_get(hass)
             device = d_reg.async_get(ent.device_id)
             if device is not None:
-                for entry_id in device.config_entries:
+                for entry_id in device_config_entry_ids(device):
                     entry = hass.config_entries.async_get_entry(entry_id)
                     if entry is None or entry.domain != _MOBILE_APP_DOMAIN:
                         continue

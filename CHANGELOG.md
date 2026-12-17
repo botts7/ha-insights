@@ -21,6 +21,16 @@ a group turned off and a member turned on) is no longer flagged. Steps
 switched off with `enabled: false` no longer count as acting on their
 targets. Thanks to @erasmus83 for the detailed report (#131).
 
+### Fixed — Device registry deprecation warnings on HA 2026.12+
+
+Newer Home Assistant logs warnings (breaking in 2027.9 and 2027.10) when an
+integration uses `device_registry.devices` as a mapping, reads
+DeviceEntry-only fields such as `connections` or `manufacturer` on a child
+device, or reads `DeviceEntry.config_entries`. Device registry access now
+goes through one helper that uses the new API where it exists and the old
+one on older Home Assistant, so the warnings are gone and nothing breaks
+in 2027.9.
+
 ## [1.25.4] — 2026-12-17
 
 ### Fixed — Never-used AI agents flagged as unavailable devices

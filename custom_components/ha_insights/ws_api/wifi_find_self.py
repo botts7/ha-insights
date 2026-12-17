@@ -58,6 +58,7 @@ import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.core import callback
 
+from ..lib.device_compat import device_connections, iter_devices
 from ..lib.wifi_find_capability import wifi_find_capability_for
 from ._helpers import _require_admin
 from .ble_find import apply_rssi_ema
@@ -331,12 +332,12 @@ def _resolve_ap_device_id(
         return None
     d_reg = dr.async_get(hass)
     ap_key = ap_identifier.lower()
-    for dev in d_reg.devices.values():
-        for conn_type, conn_value in dev.connections:
+    for dev in iter_devices(d_reg):
+        for conn_type, conn_value in device_connections(dev):
             if conn_type == "mac" and conn_value.lower() == ap_key:
                 return dev.id
     # Friendly-name fallback.
-    for dev in d_reg.devices.values():
+    for dev in iter_devices(d_reg):
         name = (dev.name_by_user or dev.name or "").lower()
         if name and ap_key and ap_key in name:
             return dev.id

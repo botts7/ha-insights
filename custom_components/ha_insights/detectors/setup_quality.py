@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING, Any
 
 from ..insight import Insight, InsightKind
 from ..lib.area_resolution import effective_area_id
+from ..lib.device_compat import iter_devices
 from .base import Detector, DetectorContext, register_detector
 
 
@@ -38,7 +39,7 @@ def _device_area_map(hass: Any) -> dict[str, str | None]:
     try:
         from homeassistant.helpers import device_registry as dr
 
-        return {d.id: d.area_id for d in dr.async_get(hass).devices.values()}
+        return {d.id: d.area_id for d in iter_devices(dr.async_get(hass))}
     except Exception:
         return {}
 
