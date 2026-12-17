@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file. Format follows 
 
 ## [Unreleased]
 
+## [1.25.5] — 2026-12-17
+
 ### Fixed — Automations saved by the UI editor were invisible to most checks
 
 Since HA 2024.10 the automation editor saves `triggers:` / `conditions:` /
