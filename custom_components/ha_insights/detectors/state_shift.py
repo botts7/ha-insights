@@ -136,6 +136,12 @@ class StateShiftDetector(Detector):
         for ev in events:
             if is_unavailable_transition(ev.old_state, ev.new_state):
                 continue
+            # Attribute-only updates (state unchanged) aren't activity.
+            # Live capture keeps them but the recorder backfill doesn't,
+            # so counting them makes the day live capture took over from
+            # the recorder look like a jump in activity.
+            if ev.old_state is not None and ev.old_state == ev.new_state:
+                continue
             if ev.timestamp >= today_start_utc:
                 continue  # exclude today
             domain = (

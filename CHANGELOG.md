@@ -49,6 +49,14 @@ check used to look only at the buffer as a whole. When the baseline
 rests on less than the full window, the card title now says so (for
 example "~10.0/day baseline over 8 days"). Entities with the full
 13 days behave as before, with the same title.
+### Fixed — State shift counted attribute-only updates as activity
+
+The state shift detector counted every state_changed event, including
+updates where only an attribute changed. Live capture keeps those, but
+the recorder backfill doesn't, so for an entity with frequent attribute
+updates (a media player, a climate entity) the day live capture took
+over from the recorder history looked like a jump in activity. State
+shift now counts real state changes only, as seasonality already does.
 
 ## [1.25.3] — 2026-12-14
 

@@ -144,3 +144,63 @@ async def test_below_min_events_skipped() -> None:
     )  # only 5 events total
     detector = StateShiftDetector()
     assert await detector.scan(_ctx(buf)) == []
+
+
+# ---------- Attribute-only updates aren't activity ----------------------
+
+
+def _seed_days(
+    buf: StateEventBuffer,
+    eid: str,
+    *,
+    first_day: int,
+    last_day: int,
+    changes: int,
+    attribute_only: int = 0,
+    source: str = "live",
+) -> None:
+    """Per day in [last_day, first_day] days ago: `changes` real state
+    changes (on/off alternating) and `attribute_only` updates that keep
+    the state."""
+    today_start = datetime.now(tz=UTC).replace(
+        hour=0, minute=0, second=0, microsecond=0
+    )
+    for d in range(last_day, first_day + 1):
+        day_start = today_start - timedelta(days=d)
+        state = "off"
+        for n in range(changes + attribute_only):
+            ts = day_start + timedelta(minutes=10 + n * 15)
+            if n < changes:
+                old, state = state, ("on" if state == "off" else "off")
+            else:
+                old = state
+            buf.add(StateEvent(
+                timestamp=ts, entity_id=eid, domain=eid.split(".", 1)[0],
+                area_id=None, old_state=old, new_state=state, source=source,
+            ))
+
+
+@pytest.mark.asyncio
+async def test_attribute_only_updates_do_not_look_like_a_shift() -> None:
+    """Recorder-backfilled days hold only real changes; live days also
+    hold attribute-only updates. Same real activity throughout, so no
+    shift, however many attribute updates the live days carry."""
+    buf = StateEventBuffer(max_age=timedelta(days=30))
+    _seed_days(buf, "light.lamp", first_day=13, last_day=6, changes=10,
+               source="recorder")
+    _seed_days(buf, "light.lamp", first_day=5, last_day=1, changes=10,
+               attribute_only=60)
+    assert await StateShiftDetector().scan(_ctx(buf)) == []
+
+
+@pytest.mark.asyncio
+async def test_real_activity_shift_still_flags() -> None:
+    """Control for the test above: the same jump in real changes is a
+    shift."""
+    buf = StateEventBuffer(max_age=timedelta(days=30))
+    _seed_days(buf, "light.lamp", first_day=13, last_day=6, changes=10,
+               source="recorder")
+    _seed_days(buf, "light.lamp", first_day=5, last_day=1, changes=70)
+    insights = await StateShiftDetector().scan(_ctx(buf))
+    assert len(insights) == 1
+    assert "light.lamp" in insights[0].title
