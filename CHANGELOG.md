@@ -77,6 +77,18 @@ HA rejects with `ValueError: entity_ids must be provided`. HA's recorder
 logged that at ERROR with a traceback each time, and both probes then
 reported the recorder's depth as unknown. They now pass the current
 entity IDs.
+### Fixed — "Already automated" check missed automations saved by the UI editor
+
+Detectors that suggest a new automation (long tail, manual habit, streak,
+schedule, co-occurrence, button-press habit, routine, critical device
+offline) skip entities an existing automation already acts on. That check
+only read the older singular `action:` key, so automations saved with
+`actions:` (the UI editor's format since HA 2024.10) counted as acting on
+nothing. It also ignored actions nested in `choose` / `if` / `sequence` /
+`parallel` / `repeat` blocks and `data: entity_id` service calls. Result:
+suggestions like "auto-off after 120 min" for a helper an automation
+already turns off. Entities named only in conditions or `wait_for_trigger`
+still don't count.
 
 ## [1.25.3] — 2026-12-14
 
