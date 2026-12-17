@@ -68,6 +68,15 @@ is now judged only over the whole days the buffer holds for it, and
 needs a week of them. The before/after averages in the title now count
 quiet days within that history as zero instead of leaving them out, so
 an entity active every other day no longer shows double its real rate.
+### Fixed — "entity_ids must be provided" error from the recorder-depth probes
+
+The audit rollup and the recorder-status check work out how far back the
+recorder goes by asking for one hour of history at increasing depths.
+They passed `entity_ids=None` to `get_significant_states`, which current
+HA rejects with `ValueError: entity_ids must be provided`. HA's recorder
+logged that at ERROR with a traceback each time, and both probes then
+reported the recorder's depth as unknown. They now pass the current
+entity IDs.
 
 ## [1.25.3] — 2026-12-14
 
