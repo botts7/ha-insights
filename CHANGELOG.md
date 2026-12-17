@@ -4,6 +4,99 @@ All notable changes to this project are documented in this file. Format follows 
 
 ## [Unreleased]
 
+## [1.25.4] — 2026-12-17
+
+### Fixed — Never-used AI agents flagged as unavailable devices
+
+Conversation agents, speech-to-text, text-to-speech, AI task, notify and
+wake word entities hold the time they were last used as their state, so
+they sit at `unknown` until first use, as buttons and events do. The
+unavailable-device detector flagged them as "unavailable for N days";
+e.g. an OpenAI integration's agents that hadn't been used yet. `unknown`
+is now normal for `ai_task`, `conversation`, `notify`, `stt`, `tts` and
+`wake_word`. `unavailable` is still flagged. Thanks to @erasmus83 (#124).
+
+### Fixed — Unavailable devices dead for months all said "14 days"
+
+After a restart the unavailable-device detector looks up when each
+entity last worked in the recorder, which only goes back 14 days. An
+entity that was unavailable in every row it found was reported as
+unavailable for exactly the window (14 days, 0.88) however long it had
+really been dead, and even when the recorder only held a day of its
+history. The card now says "unavailable for at least N days", where N
+comes from the earliest row the recorder has for that entity, and the
+payload carries `duration_is_lower_bound: true`. The confidence tier
+is the floor's tier. An entity whose history was purged to under 48
+hours is no longer flagged from the recorder alone.
+
+When the recorder did see the entity working, the duration also ran
+from when its last working value *started*, not from when it dropped
+out: a sensor that held one reading for three weeks and then went
+unavailable two days ago said 23 days. It now counts from the first
+unavailable row after that last working state.
+
+The panel's detail dialog says "Unavailable for at least N days" for
+these too (bundles card v1.10.25), and floors days like the title, so it no longer says
+11 days under a 10-day title. Thanks to @erasmus83 (#125).
+
+### Fixed — Frequency anomaly baselines for recently recorded entities
+
+The frequency anomaly detector divided every entity's baseline by 13
+days, even when the buffer held only a day or two of history for it
+(a new device, or one newly added to the recorder or Scribe). Days with
+no data counted as days with no activity, so an ordinary day showed as
+a 10–25x spike at 100% confidence. The baseline is now averaged over
+the days the buffer actually covers for that entity, and an entity
+needs a week of its own history before it can be flagged. The warm-up
+check used to look only at the buffer as a whole. When the baseline
+rests on less than the full window, the card title now says so (for
+example "~10.0/day baseline over 8 days"). Entities with the full
+13 days behave as before, with the same title. Thanks to @erasmus83 (#126).
+
+### Fixed — State shift counted attribute-only updates as activity
+
+The state shift detector counted every state_changed event, including
+updates where only an attribute changed. Live capture keeps those, but
+the recorder backfill doesn't, so for an entity with frequent attribute
+updates (a media player, a climate entity) the day live capture took
+over from the recorder history looked like a jump in activity. State
+shift now counts real state changes only, as seasonality already does. Thanks to @erasmus83 (#127).
+
+### Fixed — State shift judged entities on days it had no data for
+
+The state shift detector built each entity's daily series over the full
+14 days, counting days before the entity's history began as days with
+no activity. Its warm-up check only looked at the buffer as a whole,
+and a part-covered first day (history starting mid-day) read as a quiet
+day followed by a jump, which could be reported as a shift. Each entity
+is now judged only over the whole days the buffer holds for it, and
+needs a week of them. The before/after averages in the title now count
+quiet days within that history as zero instead of leaving them out, so
+an entity active every other day no longer shows double its real rate. Thanks to @erasmus83 (#128).
+
+### Fixed — "entity_ids must be provided" error from the recorder-depth probes
+
+The audit rollup and the recorder-status check work out how far back the
+recorder goes by asking for one hour of history at increasing depths.
+They passed `entity_ids=None` to `get_significant_states`, which current
+HA rejects with `ValueError: entity_ids must be provided`. HA's recorder
+logged that at ERROR with a traceback each time, and both probes then
+reported the recorder's depth as unknown. They now pass the current
+entity IDs. Thanks to @erasmus83 (#129).
+
+### Fixed — "Already automated" check missed automations saved by the UI editor
+
+Detectors that suggest a new automation (long tail, manual habit, streak,
+schedule, co-occurrence, button-press habit, routine, critical device
+offline) skip entities an existing automation already acts on. That check
+only read the older singular `action:` key, so automations saved with
+`actions:` (the UI editor's format since HA 2024.10) counted as acting on
+nothing. It also ignored actions nested in `choose` / `if` / `sequence` /
+`parallel` / `repeat` blocks and `data: entity_id` service calls. Result:
+suggestions like "auto-off after 120 min" for a helper an automation
+already turns off. Entities named only in conditions or `wait_for_trigger`
+still don't count. Thanks to @erasmus83 (#130).
+
 ## [1.25.3] — 2026-12-14
 
 ### Fixed — Detail dialog missing Dismiss / Snooze / Retire and device controls

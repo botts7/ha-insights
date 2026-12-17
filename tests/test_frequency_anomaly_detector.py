@@ -333,3 +333,134 @@ async def test_stable_baseline_no_changepoint_metadata() -> None:
     assert len(insights) == 1
     assert "_baseline_changepoint" not in insights[0].payload
     assert "NEW baseline" not in insights[0].title
+    # Full 13-day history: the title doesn't mention how many days.
+    assert "/day baseline, " in insights[0].title
+
+
+# --- Baseline over the days the buffer actually holds ---
+
+
+def _seed_anchor(buf: StateEventBuffer, today_start: datetime) -> None:
+    """A quiet entity with 13 days of history, so the buffer-wide warm-up
+    gate passes and only the per-entity coverage decides."""
+    _seed_baseline(
+        buf,
+        entity_id="binary_sensor.anchor",
+        today_start=today_start,
+        daily=2,
+        days=13,
+    )
+
+
+@pytest.mark.asyncio
+async def test_entity_recorded_for_one_day_is_not_flagged() -> None:
+    """An entity that only started being recorded yesterday has a
+    one-day baseline. Dividing it by 13 made an ordinary day look like
+    a 15x spike; it now waits for a week of its own history."""
+    buf = StateEventBuffer(max_age=timedelta(days=30))
+    today_start = _today_start(datetime.now(tz=UTC))
+    _seed_anchor(buf, today_start)
+    _seed_baseline(
+        buf,
+        entity_id="binary_sensor.porch_motion",
+        today_start=today_start,
+        daily=340,
+        days=1,
+    )
+    _seed_today(
+        buf,
+        entity_id="binary_sensor.porch_motion",
+        today_start=today_start,
+        count=400,
+    )
+    detector = FrequencyAnomalyDetector()
+    assert await detector.scan(_ctx(buf)) == []
+
+
+@pytest.mark.asyncio
+async def test_old_availability_flips_do_not_stretch_coverage() -> None:
+    """An entity that went unavailable 12 days ago and has only been
+    really active since yesterday has one day of baseline. The ignored
+    `unavailable` event mustn't count as 12 days of coverage."""
+    buf = StateEventBuffer(max_age=timedelta(days=30))
+    today_start = _today_start(datetime.now(tz=UTC))
+    _seed_anchor(buf, today_start)
+    buf.add(
+        _ev(
+            today_start - timedelta(days=12),
+            "binary_sensor.porch_motion",
+            new_state="unavailable",
+        )
+    )
+    _seed_baseline(
+        buf,
+        entity_id="binary_sensor.porch_motion",
+        today_start=today_start,
+        daily=340,
+        days=1,
+    )
+    _seed_today(
+        buf,
+        entity_id="binary_sensor.porch_motion",
+        today_start=today_start,
+        count=400,
+    )
+    assert await FrequencyAnomalyDetector().scan(_ctx(buf)) == []
+
+
+@pytest.mark.asyncio
+async def test_baseline_averaged_over_covered_days() -> None:
+    """Eight days at 10/day is a 10/day baseline, not 80/13 ≈ 6.2/day.
+
+    5x today stays under the 8x threshold (the old 13-day divisor
+    made it 8.1x); 10x today still flags, against the right baseline.
+    """
+    for today_count, expect_insight in ((50, False), (100, True)):
+        buf = StateEventBuffer(max_age=timedelta(days=30))
+        today_start = _today_start(datetime.now(tz=UTC))
+        _seed_anchor(buf, today_start)
+        _seed_baseline(
+            buf,
+            entity_id="binary_sensor.motion",
+            today_start=today_start,
+            daily=10,
+            days=8,
+        )
+        _seed_today(
+            buf,
+            entity_id="binary_sensor.motion",
+            today_start=today_start,
+            count=today_count,
+        )
+        insights = await FrequencyAnomalyDetector().scan(_ctx(buf))
+        if not expect_insight:
+            assert insights == []
+            continue
+        assert len(insights) == 1
+        assert "(~10.0/day baseline over 8 days, 10.0x)" in insights[0].title
+
+
+@pytest.mark.asyncio
+async def test_part_covered_first_day_counts_as_part_of_a_day() -> None:
+    """History that starts at noon covers half of that day: 7 full days
+    at 10/day plus 5 events in the afternoon is 75 over 7.5 days."""
+    buf = StateEventBuffer(max_age=timedelta(days=30))
+    today_start = _today_start(datetime.now(tz=UTC))
+    _seed_anchor(buf, today_start)
+    _seed_baseline(
+        buf,
+        entity_id="binary_sensor.motion",
+        today_start=today_start,
+        daily=10,
+        days=7,
+    )
+    noon = today_start - timedelta(days=8) + timedelta(hours=12)
+    for k in range(5):
+        buf.add(_ev(noon + timedelta(hours=k), "binary_sensor.motion"))
+    _seed_today(
+        buf, entity_id="binary_sensor.motion", today_start=today_start, count=100
+    )
+    insights = await FrequencyAnomalyDetector().scan(_ctx(buf))
+    assert len(insights) == 1
+    assert "(~10.0/day baseline over 7.5 days, 10.0x)" in insights[0].title
+    assert "_baseline_changepoint" not in insights[0].payload
